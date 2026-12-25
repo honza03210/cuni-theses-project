@@ -493,3 +493,10 @@ aggregation code); the other takes phase 1's word cube and 3c.
 - Trends: intervals are clipped to the plot, no negative axis, faculties without a drawable year are listed instead.
 - The thesis count covers what the view uses (clean text in Trends, usable text in Words).
 - Texts shortened and unused keys removed; this replaces the longer lede, note and `AiCaveat` rules above.
+
+## Playground: every word against its trend (prototype of a new opening chart)
+
+- `FanPlate.svelte`, data from `trendGaps` in `excess.ts`: one canvas line per tracked word, observed − expected share.
+- The dashed "usual range" is where 99 % of words landed before ChatGPT when the trend was extended equally far
+  (1 year up to 2023, then 2–4). Lines are grey inside it and coloured beyond it, so the wider miss that any longer
+  forecast brings is not read as change.

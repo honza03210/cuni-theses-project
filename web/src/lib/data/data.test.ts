@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { filterMask, countMask } from './select';
 import { gradesByYear, metricSeries } from './aggregate';
-import { baselineSpan, buildWordContext, cellIndex, clampComparison, offTrend, wordCounts, fitLine, isNoise, rampFor, rampStep, scoreWords, topMovers } from './excess';
+import { baselineSpan, buildWordContext, cellIndex, clampComparison, offTrend, trendGaps, wordCounts, fitLine, isNoise, rampFor, rampStep, scoreWords, topMovers } from './excess';
 import { decode, encode, defaults, type Domain } from '../state/url';
 import type { Theses, WordCube } from './types';
 import { MISSING, shareAtLeast, wilson } from './playground';
@@ -162,6 +162,32 @@ describe('excess vocabulary', () => {
     expect(at(big, 2018)).toBeNull();             // no full baseline
     expect(at(run(20), 2025)).toEqual({ year: 2025, up: 0, down: 0 }); // same shares, 20 theses: chance
     expect(at(run(10), 2025)).toBeNull();         // under MIN_CELL_N
+  });
+
+  it('measures every word against its trend, with a usual range that widens as the trend is stretched', () => {
+    const rows: { fac: number; year: number; ai?: number }[] = [];
+    for (let y = 2006; y <= 2025; y++) for (let i = 0; i < 100; i++) rows.push({ fac: 0, year: y, ai: y >= 2023 ? 4 : 0 });
+    const t = makeTheses(rows);
+    const words = ['up', 'https', 'curve'];
+    const meta = { lang: 'cs', words, cells: 2 * 17 + 2 * 4 * 5, preYears: 17, postYears: 4, aiValues: 5, faculties: 2 };
+    const cube: WordCube = { meta, langIndex: 0, lemma: false, counts: new Uint16Array(words.length * meta.cells), index: new Map(words.map((w, i) => [w, i])) };
+    for (let y = 2006; y <= 2025; y++) [y >= 2025 ? 70 : 30, 90, 10 + Math.round((y - 2006) ** 2 / 5)].forEach((v, wi) => {
+      cube.counts[wi * meta.cells + cellIndex(cube, t, 0, y, y >= 2023 ? 4 : 0)] = v;
+    });
+    const g = trendGaps(cube, buildWordContext(t, cube, { ...ALL, fac: [0] }, false), 5);
+    const ny = g.range.length, at = (y: number) => y - 2006;
+    expect(g.words).toEqual([0, 2]);              // noise is left out
+    expect(g.gaps[at(2010)]).toBeNaN();           // no full baseline yet
+    expect(g.range[at(2010)]).toBeNull();
+    expect(g.gaps[at(2024)]).toBeCloseTo(0);
+    expect(g.gaps[at(2025)]).toBeCloseTo(0.4);    // 70 % against a flat 30 %
+    expect(g.gaps[at(2026)]).toBeNaN();           // no theses
+    // one year ahead the usual range is the same everywhere; after 2022 the trend is stretched further
+    expect(g.range[at(2023)]).toEqual(g.range[at(2015)]);
+    const width = (y: number) => g.range[at(y)]![1] - g.range[at(y)]![0];
+    expect(width(2025)).toBeGreaterThan(width(2023));
+    expect(g.gaps[at(2025)]).toBeGreaterThan(g.range[at(2025)]![1]);
+    expect(g.gaps.length).toBe(2 * ny);
   });
 
   it('treats fragments and link debris as noise', () => {

@@ -5,6 +5,7 @@
   import { app } from '../lib/state/app.svelte';
   import { L } from '../lib/locale.svelte';
   import EmDashPlate from './EmDashPlate.svelte';
+  import FanPlate from './FanPlate.svelte';
 
   // a scratch page: its own small URL state (?l=cs|en), every chart in detailed mode
   const q = new URLSearchParams(location.search);
@@ -48,13 +49,15 @@
     {:else if !data}
       <p class="status" role="status">{L.t['play.loading']}</p>
     {:else}
+      <FanPlate t={data.t} />
       <EmDashPlate t={data.t} counts={data.p.emDash} />
     {/if}
   </main>
 </div>
 
 <style>
-  .page { max-width: 1080px; margin: 0 auto; padding: var(--s5) var(--s4) var(--s7); }
+  .page { max-width: 1240px; margin: 0 auto; padding: var(--s5) var(--s4) var(--s7); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6, 48px); }
   .top {
     display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4);
     padding-bottom: var(--s4); margin-bottom: var(--s5); border-bottom: 1px solid var(--ink);

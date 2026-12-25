@@ -180,6 +180,67 @@ export function scoreWords(cube: WordCube, ctx: WordContext, cmp: Comparison, mi
 const OFF_GAP = 0.05;
 const OFF_Z = 4;
 
+/** The trend fitted on the years [b0, b1] and extrapolated to year index `ti`, as weights: the expected
+ *  share is Σ w[k] · share[years[k]]. null = the year or its baseline has too few theses. */
+function trendWeights(ctx: WordContext, ti: number, b0: number, b1: number): { years: number[]; w: number[] } | null {
+  if (ctx.total[ti] < MIN_CELL_N || b0 < ctx.yearMin) return null;
+  const years: number[] = [];
+  for (let y = b0; y <= b1; y++) if (ctx.total[y - ctx.yearMin] >= MIN_CELL_N) years.push(y - ctx.yearMin);
+  if (years.length < BASE_MIN) return null;
+  const mean = years.reduce((a, b) => a + b, 0) / years.length;
+  const sxx = years.reduce((a, b) => a + (b - mean) ** 2, 0);
+  return { years, w: years.map((b) => 1 / years.length + ((b - mean) * (ti - mean)) / sxx) };
+}
+
+export interface TrendGaps {
+  /** tracked words without noise (cube word indices), one row of `gaps` each */
+  words: number[];
+  /** observed − expected share of theses: [row * years + yi], NaN where there is no trend */
+  gaps: Float32Array;
+  /** per year: where 99 % of words landed before ChatGPT when the trend was extended equally far */
+  range: ([number, number] | null)[];
+}
+
+/** Every word's distance from its own trend in every year, with the range that is usual for it.
+ *  Years after 2022 are extrapolated further and further, so their usual range widens too. */
+export function trendGaps(cube: WordCube, ctx: WordContext, base: number): TrendGaps {
+  const ny = ctx.total.length;
+  const words = cube.meta.words.flatMap((w, wi) => (isNoise(w) ? [] : [wi]));
+  const gapsAt = (ti: number, b0: number, b1: number): Float32Array | null => {
+    const t = trendWeights(ctx, ti, b0, b1);
+    return t && Float32Array.from(words, (wi) => {
+      let expected = 0;
+      for (let k = 0; k < t.w.length; k++) expected += (t.w[k] * ctx.yearCounts[wi * ny + t.years[k]]) / ctx.total[t.years[k]];
+      return ctx.yearCounts[wi * ny + ti] / ctx.total[ti] - Math.max(0, expected);
+    });
+  };
+  const usual = new Map<number, [number, number] | null>();
+  const usualRange = (ahead: number) => {
+    if (!usual.has(ahead)) {
+      const runs: Float32Array[] = [];
+      for (let y = ctx.yearMin; y < POST_FROM && y <= ctx.yearMax; y++) {
+        const g = gapsAt(y - ctx.yearMin, y - ahead - base + 1, y - ahead);
+        if (g) runs.push(g);
+      }
+      const all = new Float32Array(runs.length * words.length);
+      runs.forEach((g, i) => all.set(g, i * words.length));
+      all.sort();
+      usual.set(ahead, all.length ? [all[Math.floor(all.length * 0.005)], all[Math.ceil(all.length * 0.995) - 1]] : null);
+    }
+    return usual.get(ahead)!;
+  };
+  const gaps = new Float32Array(words.length * ny).fill(NaN);
+  const range = ctx.total.map((_, ti) => {
+    const year = ctx.yearMin + ti;
+    const [b0, b1] = baselineSpan({ from: year, base });
+    const g = gapsAt(ti, b0, b1);
+    if (!g) return null;
+    g.forEach((v, r) => (gaps[r * ny + ti] = v));
+    return usualRange(year - b1);
+  });
+  return { words, gaps, range };
+}
+
 export interface OffTrend { year: number; up: number; down: number }
 
 /** For every year: how many tracked words are clearly above / below their trend (baselineSpan).
@@ -190,14 +251,9 @@ export function offTrend(cube: WordCube, ctx: WordContext, base: number): (OffTr
   return ctx.total.map((nT, ti) => {
     const year = ctx.yearMin + ti;
     const [b0, b1] = baselineSpan({ from: year, base });
-    if (nT < MIN_CELL_N || b0 < ctx.yearMin) return null;
-    const bi: number[] = [];
-    for (let y = b0; y <= b1; y++) if (ctx.total[y - ctx.yearMin] >= MIN_CELL_N) bi.push(y - ctx.yearMin);
-    if (bi.length < BASE_MIN) return null;
-    // the extrapolated trend is a weighted sum of the baseline shares; the weights give its variance too
-    const mean = bi.reduce((a, b) => a + b, 0) / bi.length;
-    const sxx = bi.reduce((a, b) => a + (b - mean) ** 2, 0);
-    const w = bi.map((b) => 1 / bi.length + ((b - mean) * (ti - mean)) / sxx);
+    const t = trendWeights(ctx, ti, b0, b1);
+    if (!t) return null;
+    const { years: bi, w } = t; // the weights give the variance of the expected share too
     const spread = 1 / nT + bi.reduce((a, b, k) => a + w[k] ** 2 / ctx.total[b], 0);
     const nAll = nT + bi.reduce((a, b) => a + ctx.total[b], 0);
     let up = 0, down = 0;
