@@ -74,6 +74,7 @@
   $effect(() => { if (readYear !== null && (readYear < zf || readYear > zt)) readYear = null; });
   const fmtV = (v: number) => L.f.num(v, metric.decimals);
 
+  const clipId = $props.id();
   const drag = new YearDrag();
   const fracYear = (e: PointerEvent) => {
     const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
@@ -137,6 +138,7 @@
       onpointerdown={(e) => drag.begin(e, fracYear(e))} onpointerup={() => drag.end()} onpointercancel={() => drag.cancel()}
       ondblclick={resetZoom}
       onpointermove={onMove} onpointerleave={onLeave} onkeydown={onKey} onblur={() => (readYear = null)}>
+      <clipPath id="{clipId}-plot"><rect width={iw} height={ih} /></clipPath>
       <g transform="translate({m.left},{m.top})">
         {#each yTicks as t (t)}
           <line class="grid" x1="0" x2={iw} y1={y(t)} y2={y(t)} />
@@ -162,7 +164,7 @@
           <path class="other uni" d={uniPaths.solid} />
           <path class="other uni dotted" d={uniPaths.dotted} />
         {/if}
-        <path class="band" d={band} />
+        <path class="band" d={band} clip-path="url(#{clipId}-plot)" />
         {#if !uniPaths}
           <path class="avg" d={avgPaths.solid} />
           <path class="avg dotted" d={avgPaths.dotted} />

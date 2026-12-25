@@ -10,9 +10,10 @@
   import TrendPanel from './TrendPanel.svelte';
   import Lede from '../../lib/ui/Lede.svelte';
   import { yearsLabel } from '../../lib/state/zoom.svelte';
+  import { FAC_SHORT } from '../../lib/faculties';
   import EmptyNote from '../../lib/ui/EmptyNote.svelte';
-  import { magnitude, metricShift } from '../../lib/data/answers';
-  import { aiWho } from '../../lib/ui/AiCaveat.svelte';
+  import { magnitude, metricShift, preSpan } from '../../lib/data/answers';
+  import { aiWho } from '../../lib/aiWho';
 
   interface Props { theses: Theses; mask: Uint8Array }
   let { theses, mask }: Props = $props();
@@ -65,12 +66,13 @@
     for (const p of uniRef ?? []) { lo = Math.min(lo, p.mean); hi = Math.max(hi, p.mean); }
     // one faculty: keep the scale of the all-faculty small multiples, so its change is not magnified
     if (uniAll) for (const pts of uniAll.byFac.values()) for (const p of pts) { lo = Math.min(lo, p.mean); hi = Math.max(hi, p.mean); }
-    return padDomain(lo, hi, 0.08);
+    const [a, b] = padDomain(lo, hi, 0.08);
+    return [lo >= 0 ? Math.max(0, a) : a, b]; // no negative axis for counts and shares
   });
 
   const aiOn = $derived(aiFilterActive(app.ai) && app.yearTo >= meta.aiYear);
-  // In AI mode, faculties without any drawable point from 2023 on are listed in one line instead of an empty panel.
-  const noPost = $derived(aiOn ? facs.filter((f) => !(series.byFac.get(f) ?? []).some((p) => p.year >= meta.aiYear)) : []);
+  // Faculties without any drawable point (in AI mode: none from 2023 on) are listed in one line instead of an empty panel.
+  const noPost = $derived(facs.filter((f) => !(series.byFac.get(f) ?? []).some((p) => !aiOn || p.year >= meta.aiYear)));
   const shown = $derived(noPost.length ? facs.filter((f) => !noPost.includes(f)) : facs);
   const mixedLang = $derived(app.langs.length > 1);
   const hasData = $derived(series.overall.length > 0);
@@ -79,13 +81,12 @@
   const phrase = $derived.by(() => {
     if (!shift) return '';
     const m = magnitude(shift.d);
+    if (shift.step && m !== 'none') return L.t[`mag.step.${shift.step.late >= shift.pre ? 'up' : 'down'}`](shift.step.year);
     if (m !== 'none' && !shift.clear) return L.t['mag.unclear'];
     return m === 'none' ? L.t['mag.none'] : L.t[`mag.${m}.${shift.post >= shift.pre ? 'up' : 'down'}` as 'mag.slight.up'];
   });
-  /** change as text: percentage points for share measures (already in %), relative % otherwise */
-  const relText = (sh: { pre: number; post: number; rel: number }) => L.pick(metric.unit).startsWith('%')
-    ? L.t['words.pp'](L.f.signed(sh.post - sh.pre, 1))
-    : L.f.pct(sh.rel, 1).replace(/^(?=\d)/, '+');
+  /** the two compared values; the unit stands under the plate title */
+  const vals = $derived(shift && L.t['lede.vals'](fmtV(shift.pre), preSpan(app.yearFrom), fmtV(shift.step?.late ?? shift.post), `${shift.step?.year ?? shift.postSpan}`));
   const tableYears = $derived(Array.from({ length: app.yearTo - app.yearFrom + 1 }, (_, i) => app.yearFrom + i));
   const byYear = (pts: { year: number; mean: number; n: number }[] | undefined, y: number) => pts?.find((p) => p.year === y);
 </script>
@@ -109,15 +110,9 @@
         <EmptyNote {theses} />
       {:else if shift && aiOn}
         <span class="lead-note">{L.t['ai.lede.note']}</span>
-        <b>{L.t['ai.lede.trends'](aiWho(), shift.postSpan, L.pick(metric.label), fmtV(shift.pre), fmtV(shift.post), L.pick(metric.unit))}</b><span class="muted">{L.t['ai.lede.chance'](shift.clear)}</span>
+        <b>{L.t['ai.lede.trends'](aiWho(), shift.postSpan, L.pick(metric.label), fmtV(shift.pre), fmtV(shift.post))}</b>
       {:else if shift}
-        <b>{L.t['trends.lede'](L.pick(metric.label), phrase)}</b>{L.t['trends.lede.vals'](fmtV(shift.pre), fmtV(shift.post), L.pick(metric.unit), shift.postTo)}
-        <span class="muted full-only">{L.t['trends.lede.rel'](relText(shift))}</span>
-        {#if shift.facCompared > 1}
-          {@const up = shift.post >= shift.pre}
-          <span class="muted full-only"> {L.t['trends.lede.facsSig'](up ? shift.facSigUp : shift.facSigDown, up ? shift.facSigDown : shift.facSigUp, shift.facCompared, up)}</span>
-        {/if}
-        {#if shift.step}<span class="when full-only">{L.t['trends.lede.step'](shift.step.lateYear, shift.step.earlySpan, fmtV(shift.step.early), fmtV(shift.step.late))}</span>{/if}
+        <b>{L.t['trends.lede'](L.pick(metric.label), phrase)}</b>{vals}
       {:else}
         <span class="muted">{L.t['trends.lede.na']}</span>
       {/if}
@@ -151,7 +146,7 @@
       {/snippet}
 
       {#if mixedLang}<p class="warn" role="status">{L.t['trends.mixedLang']}</p>{/if}
-      {#if noPost.length}<p class="nopost">{L.t['trends.noPost'](noPost.map((f) => meta.faculties[f].abbr).join(', '))}</p>{/if}
+      {#if noPost.length}<p class="nopost">{L.t['trends.noPost'](noPost.map((f) => (!app.detailed && FAC_SHORT[meta.faculties[f].code] ? L.pick(FAC_SHORT[meta.faculties[f].code]) : meta.faculties[f].abbr)).join(', '))}</p>{/if}
       {#if facs.length && hasData}
         <div class="grid" class:single={facs.length === 1} bind:this={grid} bind:clientWidth={gridW} style:--col-min="{colMin}px">
           {#each shown as f, fi (f)}
@@ -199,7 +194,6 @@
   .others { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   /* a default legend state, not a choice: ink, not petrol */
   .others input { margin: 0; accent-color: var(--ink-2); }
-  .when { display: block; margin-top: 6px; font-size: var(--fs-md); color: var(--ink-2); }
   .nopost { margin: 0 0 var(--s3); font-size: var(--fs-sm); color: var(--ink-2); }
   .msel { display: none; }
   @media (max-width: 639px) {

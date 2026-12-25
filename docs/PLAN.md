@@ -132,6 +132,7 @@ Top: **word cloud**. Bottom: **detail chart** of the clicked word.
 1. For the selected faculties, languages and AI declarations, sum the word
    counts and the thesis counts per year → share `p_y`.
 2. Target year `T` = end of the year range. Baseline = the 5 years `T-5 … T-1`,
+   but never later than 2022 (`baselineSpan`), so ChatGPT years do not train their own trend,
    which must lie inside the data (≥ 2006). If `T < 2011`, the view says it
    needs a later end year.
 3. Expected `ê_T` = least-squares line through the baseline, extrapolated to
@@ -481,3 +482,14 @@ aggregation code); the other takes phase 1's word cube and 3c.
 - EmptyNote restores only the empty group (e.g. "Select Czech", "Select all", "All theses").
 - Touch / phone widths: 44 px tap targets for tabs, the Filters button, segmented buttons, "Show all", the word
   search; the answer line's word buttons get an invisible 44 px hit area.
+
+## Charts over text
+
+- Words timeline: bars are words clearly off their trend per year (`offTrend` in `excess.ts`: gap ≥ 5 pp and
+  ≥ 4 standard errors), not thesis counts. It is the year picker in both versions; trend length, exact years and
+  options stay detailed-only. Same test 2–4 years ahead on 2018–2022 (cs): at most 4 rising words, against 277 in 2025.
+- Trends and Grades: when the change sits in the last year alone (`findStep`), the answer line and the faculty bars
+  compare that year. Grades draws the 2018–2022 average as a dashed level.
+- Trends: intervals are clipped to the plot, no negative axis, faculties without a drawable year are listed instead.
+- The thesis count covers what the view uses (clean text in Trends, usable text in Words).
+- Texts shortened and unused keys removed; this replaces the longer lede, note and `AiCaveat` rules above.

@@ -90,10 +90,6 @@
 {/snippet}
 
 <div class="wrap" bind:clientWidth={width}>
-  {#if trimmed}<p class="cut">{app.detailed ? L.t['grades.bars.cut'](TOP) : L.t['grades.bars.cutShort'](TOP)}</p>{/if}
-  {#if paired}
-    <p class="pkey"><span class="pk prev"></span>{tags[0]}<span class="pk cur"></span>{tags[1]}</p>
-  {/if}
   <svg {width} {height} role="img" aria-label={ariaText}>
     <defs>
       <pattern id="hatch4b" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -116,7 +112,7 @@
             <text class="ytag" x={iw + 6} y={parts.prevY + parts.prevH / 2} dy="0.32em">{tags[0]}</text>
             <text class="ytag cur" x={iw + 6} y={parts.curY + parts.curH / 2} dy="0.32em">{tags[1]}</text>
           {:else}
-            <text class="yn" x={iw + 6} y={paired ? parts.curY + parts.curH / 2 : y.bandwidth() / 2} dy="0.32em">{L.f.int(b.total)}</text>
+            <text class="yn" x={iw + 6} y={paired ? parts.curY + parts.curH / 2 : y.bandwidth() / 2} dy="0.32em">n={L.f.int(b.total)}</text>
           {/if}
         </g>
       {/each}
@@ -161,12 +157,6 @@
   .bar:not(.small) .seg-row.prev rect { fill-opacity: 0.6; }
   .sep { stroke: var(--rule); stroke-dasharray: 2 2; }
   .note { margin: 4px 0 0; font-size: var(--fs-xs); color: var(--ink-3); text-wrap: pretty; }
-  .cut { margin: 0 0 var(--s2); font-size: var(--fs-sm); color: var(--ink-2); text-wrap: pretty; }
-  .pkey { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--s2); font-size: var(--fs-sm); color: var(--ink-2); }
-  /* the period is encoded by thickness, so the key is ink: grade colours stay for grades */
-  .pk { display: inline-block; width: 18px; background: var(--ink-2); border-radius: 1px; }
-  .pk.prev { height: 5px; opacity: 0.6; }
-  .pk.cur { height: 9px; margin-left: 12px; }
   .more-btn { margin: 6px 0 0; border: 0; background: none; padding: 4px 0; cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
   @media (pointer: coarse), (max-width: 639px) { .more-btn { min-height: 44px; } }
   .more-btn:hover { color: var(--ink); text-decoration-color: var(--ink); }

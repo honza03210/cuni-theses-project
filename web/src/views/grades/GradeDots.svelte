@@ -33,19 +33,6 @@
     return { k, m: metricOf(k), stats };
   }));
 
-  /** The measure where the median excellent and failed thesis differ most (relative to the middle half). */
-  const widest = $derived.by(() => {
-    let best: { label: string; a: string; b: string; unit: string; r: number } | null = null;
-    for (const row of rows) {
-      const s1 = row.stats.find((s) => s.g === 1), s4 = row.stats.find((s) => s.g === 4);
-      if (!s1 || !s4) continue;
-      const iqr = Math.max(1e-9, (s1.q3 - s1.q1 + s4.q3 - s4.q1) / 2);
-      const r = Math.abs(s1.med - s4.med) / iqr;
-      if (!best || r > best.r) best = { label: L.pick(row.m.label), a: L.f.num(s1.med, row.m.decimals), b: L.f.num(s4.med, row.m.decimals), unit: L.pick(row.m.unit).replace(/\s*\(.*\)$/, ''), r }; // the sentence already has brackets
-    }
-    return best;
-  });
-
   let width = $state(900);
   const narrow = $derived(width < 640);
   const labelW = $derived(narrow ? 0 : 230);
@@ -78,10 +65,6 @@
     </table>
   {/snippet}
 
-  {#if widest}<p class="lead-line">{L.t['grades.dots.widest'](widest.label, widest.a, widest.b, widest.unit)}</p>{/if}
-  <ul class="key" aria-hidden="true">
-    <li><svg width="26" height="10"><line x1="1" x2="25" y1="5" y2="5" stroke="var(--ink-2)" stroke-width="1.5"/><path d="M1,2v6M25,2v6" stroke="var(--ink-2)" stroke-width="1.5"/></svg>{L.t['grades.dots.iqr']}</li>
-  </ul>
   <div class="wrap" bind:clientWidth={width}>
     <svg {width} height={rowH * rows.length} role="img" aria-label={L.t['grades.dots.title']}>
       {#each rows as row, ri (row.k)}
@@ -116,9 +99,6 @@
 <style>
   .wrap { width: 100%; }
   svg { display: block; overflow: visible; }
-  .lead-line { margin: 0 0 var(--s3); font-size: var(--fs-md); color: var(--ink); max-width: 75ch; text-wrap: pretty; }
-  .key { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 0 0 var(--s3); padding: 0; font-size: var(--fs-sm); color: var(--ink-2); }
-  .key li { display: inline-flex; align-items: center; gap: 6px; }
   .sep { stroke: var(--rule-soft); }
   .lab { font-size: 13px; font-weight: 600; fill: var(--ink); }
   .u, .lab .u { font-size: 12px; font-weight: 400; fill: var(--ink-2); }

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { LEMMA_LANGS, loadGlosses, loadWordCube } from '../../lib/data/load';
-  import { buildWordContext, clampComparison, rampFor, rankValue, scoreWords, topMovers, BASE_MAX, BASE_MIN, type Comparison } from '../../lib/data/excess';
+  import { baselineSpan, buildWordContext, clampComparison, offTrend, rampFor, rankValue, scoreWords, topMovers, BASE_MAX, BASE_MIN, type Comparison } from '../../lib/data/excess';
   import { aiFilterActive } from '../../lib/data/select';
   import type { Filters, Theses, WordCube } from '../../lib/data/types';
-  import { app } from '../../lib/state/app.svelte';
+  import { app, domainOf } from '../../lib/state/app.svelte';
+  import { defaults } from '../../lib/state/url';
   import { L } from '../../lib/locale.svelte';
   import Plate from '../../lib/ui/Plate.svelte';
   import WordCloud from './WordCloud.svelte';
@@ -13,7 +14,7 @@
   import EmptyNote from '../../lib/ui/EmptyNote.svelte';
   import { tick } from 'svelte';
   import { dataSpan } from '../../lib/data/answers';
-  import { aiWho } from '../../lib/ui/AiCaveat.svelte';
+  import { aiWho } from '../../lib/aiWho';
 
   interface Props { theses: Theses; filters: Filters }
   let { theses, filters }: Props = $props();
@@ -21,14 +22,6 @@
   const meta = $derived(theses.meta);
   const MIN_FREQ_STEPS = [0.002, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1];
   const SMALL_TARGET = 100;
-  // phones: cloud first, year controls folded below it
-  let narrow = $state(typeof matchMedia === 'function' && matchMedia('(max-width: 639px)').matches);
-  $effect(() => {
-    const mq = matchMedia('(max-width: 639px)');
-    const on = () => (narrow = mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  });
   const N_EACH = 25;
 
   const empty = $derived(!filters.fac.length || !filters.langs.length || !filters.genders.length || !filters.ai.length);
@@ -81,8 +74,8 @@
 
   const aiOn = $derived(aiFilterActive(filters.ai));
   const ctx = $derived(cube && filters.fac.length ? buildWordContext(theses, cube, filters, aiOn) : null);
-  // What is compared: target years [from, to] against the trend of `base` years before them.
-  // Set by the timeline strip / sentence controls; independent of the panel's year range.
+  // What is compared: target years [from, to] against their baseline trend (baselineSpan).
+  // Set by the timeline strip / year controls; independent of the panel's year range.
   const cmp = $derived(clampComparison({ from: app.wordFrom, to: app.wordTo, base: app.wordBase }, meta.yearMin, meta.yearMax));
   function setCmp(c: Comparison) {
     const k = clampComparison(c, meta.yearMin, meta.yearMax);
@@ -91,7 +84,12 @@
   const result = $derived(cube && ctx ? scoreWords(cube, ctx, cmp, app.minFreq) : null);
   const movers = $derived(result ? topMovers(result.scores, N_EACH, app.wordRank) : null);
   const blockLabel = $derived(cmp.from === cmp.to ? `${cmp.from}` : `${cmp.from}–${cmp.to}`);
-  const baselineLabel = $derived(`${cmp.from - cmp.base}–${cmp.from - 1}`);
+  const baselineLabel = $derived(baselineSpan(cmp).join('–'));
+  const home = $derived.by((): Comparison => {
+    const d = defaults(domainOf(theses));
+    return { from: d.wordFrom, to: d.wordTo, base: d.wordBase };
+  });
+  const bars = $derived(cube && ctx ? offTrend(cube, ctx, cmp.base) : []);
   const totals = $derived(ctx ? ctx.total : new Array(meta.yearMax - meta.yearMin + 1).fill(0));
   // With the AI-declaration filter on, the compared years hold a different group of students:
   // say so, and name only the years that actually have such theses.
@@ -99,11 +97,10 @@
   const aiSpan = $derived(aiGroup ? (dataSpan((y) => totals[y - meta.yearMin] ?? 0, Math.max(cmp.from, meta.aiYear), cmp.to) ?? blockLabel) : blockLabel);
   const fromYears = $derived(Array.from({ length: meta.yearMax - (meta.yearMin + BASE_MIN) + 1 }, (_, i) => meta.yearMin + BASE_MIN + i));
   const toYears = $derived(fromYears.filter((y) => y >= cmp.from));
-  const baseOptions = $derived(Array.from({ length: BASE_MAX - BASE_MIN + 1 }, (_, i) => BASE_MIN + i).filter((b) => cmp.from - b >= meta.yearMin));
+  const baseOptions = $derived(Array.from({ length: BASE_MAX - BASE_MIN + 1 }, (_, i) => BASE_MIN + i).filter((b) => baselineSpan({ from: cmp.from, base: b })[0] >= meta.yearMin));
 
   // step / play through the years, keeping the block length
-  const len = $derived(cmp.to - cmp.from);
-  const canBack = $derived(cmp.from - 1 - cmp.base >= meta.yearMin || cmp.base > BASE_MIN);
+  const canBack = $derived(baselineSpan({ from: cmp.from - 1, base: cmp.base })[0] >= meta.yearMin || cmp.base > BASE_MIN);
   const canFwd = $derived(cmp.to < meta.yearMax);
   function stepBy(d: number) { setCmp({ ...cmp, from: cmp.from + d, to: cmp.to + d }); }
 
@@ -174,21 +171,10 @@
   /** the number shown next to a word: the active measure first */
   const figure = (s: { gap: number; score: number }) => app.wordRank === 'gap' ? pp(s.gap) : L.t['words.ratio'](times(s.score));
   const SIZES = [13, 16, 21, 28, 38];
-  // Words often linked to AI-assisted academic writing (base forms; cs, sk and en).
-  const AI_VOCAB = new Set(['klíčový', 'komplexní', 'zdůrazňovat', 'zásadní', 'podtrhovat', 'umožňovat', 'přispívat', 'přispět',
-    'efektivní', 'nezbytný', 'významný', 'výrazně', 'inovativní', 'flexibilní', 'transparentní', 'multidisciplinární', 'posilovat',
-    'odrážet', 'zahrnovat', 'poskytovat', 'kľúčový', 'komplexný', 'zdôrazňovať', 'zásadný',
-    'key', 'crucial', 'comprehensive', 'delve', 'enhance', 'emphasise', 'emphasize', 'highlight', 'robust', 'foster', 'pivotal',
-    'nuanced', 'notably', 'underscore', 'leverage', 'multifaceted', 'innovative', 'facilitate', 'significant']);
-  const aiLike = $derived(movers ? movers.rising.slice(0, 12).map((s) => s.word).filter((w) => AI_VOCAB.has(w)).slice(0, 3) : []);
-  // topic words of the pandemic years: their 'drop' is the pandemic peak inside the trend, not a change in writing
-  const TOPICAL = new Set(['covid', 'pandemie', 'epidemie', 'koronavirus', 'očkování', 'distanční', 'lockdown', 'karanténa', 'pandémia', 'pandemic', 'coronavirus', 'vaccination', 'quarantine']);
-  const topical = $derived(movers ? movers.falling.slice(0, 2).map((s) => s.word).filter((w) => TOPICAL.has(w)) : []);
   const smallSample = $derived(!!result && !result.reason && result.targetTotal < SMALL_TARGET);
 </script>
 
 {#snippet yearControls()}
-  <WordTimeline yearMin={meta.yearMin} yearMax={meta.yearMax} {totals} {cmp} onchange={setCmp} />
   <div class="compare">
     <div class="player" role="group" aria-label={L.t['words.s.player']}>
       <button type="button" disabled={!canBack} onclick={() => { stepBy(-1); }} title={L.t['words.s.prev']} aria-label={L.t['words.s.prev']}>
@@ -202,7 +188,6 @@
     <details class="more">
       <summary>{L.t['words.s.precise']}</summary>
       <div class="sentence">
-      <span>{L.t['words.s.compare']}</span>
       <select aria-label={L.t['words.s.from']} value={cmp.from} onchange={(e) => { setCmp({ ...cmp, from: +e.currentTarget.value, to: Math.max(+e.currentTarget.value, cmp.to) }); }}>
         {#each fromYears as y (y)}<option value={y}>{y}</option>{/each}
       </select>
@@ -214,7 +199,6 @@
       <select aria-label={L.t['words.s.base']} value={cmp.base} onchange={(e) => { setCmp({ ...cmp, base: +e.currentTarget.value }); }}>
         {#each baseOptions as b (b)}<option value={b}>{b}</option>{/each}
       </select>
-      <span>{L.t['words.s.years'](baselineLabel)}</span>
     </div>
     </details>
     <details class="more">
@@ -250,19 +234,13 @@
       {#if aiGroup}<span class="lead-note">{L.t['ai.lede.note']}</span>{/if}
       {#if smallSample}<span class="hedge">{L.t['words.lede.small'](result.targetTotal)}</span>{' '}{/if}
       <!-- one sentence: three words, with English glosses; figures live in the cloud, tooltip and table -->
-      <b>{aiGroup ? L.t['ai.lede.words'](aiWho(), aiSpan, baselineLabel) : L.t['words.lede.up'](blockLabel, baselineLabel)}</b>
+      <b>{aiGroup ? L.t['ai.lede.words'](aiWho(), aiSpan) : L.t['words.lede.up'](blockLabel)}</b>
       {#each movers.rising.slice(0, 3) as s, i (s.word)}{i ? (i === 2 ? L.t['words.and'] : ', ') : ' '}<button type="button" class="lw" onclick={() => pick(s.word, false)}>{s.word}</button>{#if gloss(s.word)}{' '}<span class="muted">‘{gloss(s.word)}’</span>{/if}{/each}.
-      <!-- everything else in one quiet line -->
-      <span class="frame full-only">
-        {#if movers.falling.length}{L.t['words.lede.drops'](movers.falling.slice(0, 2).map((s) => s.word).join(', '))}{' '}{/if}
-        {#if topical.length}{L.t['words.lede.topicalShort']}{' '}{/if}
-        {#if !aiGroup && cmp.to >= 2023 && aiLike.length}{L.t['words.lede.aiShort'](aiLike.join(', '))}{/if}
-      </span>
     {:else}
       <span class="muted">{L.t['words.cloud.title']}.</span>
     {/if}
   </Lede>
-  <Plate id="w-cloud" srTable={false} leadLast={narrow} title={L.t['words.cloud.title']} unit={L.t['words.cloud.unit'](aiGroup ? aiSpan : blockLabel, baselineLabel)} foot={app.wordRank === 'gap' ? L.t['words.cloud.footGap'] : L.t['words.cloud.foot']} footTable={L.t['words.table.foot']}>
+  <Plate id="w-cloud" srTable={false} title={L.t['words.cloud.title']} foot={app.wordRank === 'gap' ? L.t['words.cloud.footGap'] : L.t['words.cloud.foot']} footTable={L.t['words.table.foot']}>
     {#snippet tools()}
       {#if app.langs.length > 1}
         <div class="seg" role="group" aria-label={L.t['words.lang']}>
@@ -290,18 +268,11 @@
     {/snippet}
 
     {#snippet lead()}
-    <!-- year and ranking controls belong to the detailed version; the simple one keeps the default comparison -->
-    <div class="full-only">
-    {#if narrow}
-      <!-- phones: the cloud comes first; the year controls fold behind a one-line summary below it -->
-      <details class="phone-years">
-        <summary>{blockLabel} {L.t['words.s.vsShort']} {baselineLabel} · <span>{L.t['words.s.change']}</span></summary>
-        {@render yearControls()}
-      </details>
-    {:else}
-      {@render yearControls()}
-    {/if}
-    </div>
+      {#if !empty && bars.length}
+        <WordTimeline yearMin={meta.yearMin} yearMax={meta.yearMax} {bars} {cmp} {home} onchange={setCmp} />
+        <!-- exact years, ranking and word forms belong to the detailed version -->
+        <div class="full-only">{@render yearControls()}</div>
+      {/if}
     {/snippet}
 
     {#if !empty}
@@ -336,7 +307,6 @@
     {:else if !movers.rising.length && !movers.falling.length}
       <p class="msg">{L.t['words.none']}</p>
     {:else}
-      {#if result.targetTotal < SMALL_TARGET}<p class="warn" role="status">{L.t['words.small'](result.targetTotal)}</p>{/if}
       <WordCloud rising={movers.rising} falling={movers.falling} {ramp} sizes={SIZES} {selected} onpick={pick} forms={useLemma ? formsOf : null} mode={app.wordRank} gloss={wantGloss ? gloss : null} />
     {/if}
   </Plate>
@@ -397,9 +367,6 @@
   .sugg .via { color: var(--ink-3); }
   .sugg li.act button { background: var(--petrol-tint); }
   .sugg .none { max-width: 300px; line-height: 1.45; }
-  .phone-years { margin: var(--s3) 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
-  .phone-years > summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--ink); }
-  .phone-years > summary span { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
   .more { font-size: var(--fs-sm); color: var(--ink-2); }
   .more summary { cursor: pointer; padding: 4px 0; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
   .more summary:hover { color: var(--ink); text-decoration-color: var(--ink); }
@@ -407,7 +374,6 @@
   .more[open] summary { margin-bottom: 6px; }
   .opt-sum { color: var(--ink); font-weight: 600; }
   .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s2) 0; }
-  .frame { display: block; margin-top: 6px; font-size: var(--fs-md); color: var(--ink-2); font-weight: 400; }
   .hedge { color: var(--warn); font-weight: 600; }
   .sugg .none { padding: 5px 10px; font-size: var(--fs-sm); color: var(--ink-3); }
   .legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; font-size: var(--fs-sm); margin-bottom: var(--s2); }
@@ -423,7 +389,6 @@
   .size-key { font-size: var(--fs-xs); color: var(--ink-3); }
   .msg.empty { color: var(--ink-3); padding: var(--s4) 0; }
   .detail { color: var(--ink-3); font-size: var(--fs-sm); }
-  .warn { margin: 0 0 var(--s2); font-size: var(--fs-sm); color: var(--warn); font-weight: 600; }
   .skel { height: 380px; background: var(--paper-2); border-radius: 2px; animation: pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.55; } }
 

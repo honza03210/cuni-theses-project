@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { loadTheses } from './lib/data/load';
   import { countMask, filterMask } from './lib/data/select';
+  import { baselineSpan } from './lib/data/excess';
   import type { Theses } from './lib/data/types';
   import { app, assign, domainOf } from './lib/state/app.svelte';
   import { decode, encode, type View } from './lib/state/url';
@@ -91,10 +92,12 @@
 
   const filters = $derived({ fac: app.fac, yearFrom: app.yearFrom, yearTo: app.yearTo, langs: app.langs, ai: app.ai, genders: app.genders, grades: app.grades });
   const mask = $derived(theses ? filterMask(theses, filters) : null);
-  const matched = $derived(mask ? countMask(mask) : 0);
+  // count what the view really uses: Trends needs a cleanly cut text, Words a usable one
+  const basis = $derived(!theses || app.view === 'grades' ? null : app.view === 'trends' ? theses.clean : theses.usable);
+  const matched = $derived(mask ? countMask(mask, basis) : 0);
   // Words compares a baseline with target years: its count covers exactly those years
-  const wordYears = $derived<[number, number] | null>(theses ? [Math.max(theses.meta.yearMin, app.wordFrom - app.wordBase), app.wordTo] : null);
-  const wordMatched = $derived(theses && wordYears ? countMask(filterMask(theses, { ...filters, yearFrom: wordYears[0], yearTo: wordYears[1], grades: [0, 1, 2, 3, 4] })) : 0);
+  const wordYears = $derived<[number, number] | null>(theses ? [Math.max(theses.meta.yearMin, baselineSpan({ from: app.wordFrom, base: app.wordBase })[0]), app.wordTo] : null);
+  const wordMatched = $derived(theses && wordYears ? countMask(filterMask(theses, { ...filters, yearFrom: wordYears[0], yearTo: wordYears[1], grades: [0, 1, 2, 3, 4] }), basis) : 0);
 
   const views: View[] = ['words', 'trends', 'grades'];
   const tabIds = { words: 'tab-words', trends: 'tab-trends', grades: 'tab-grades' } as const;
@@ -165,7 +168,7 @@
       <button type="button" class="drawer-close" onclick={closeDrawer}>{L.t['filters.done']}</button>
     </div>
     {#if theses}
-      <FilterPanel {theses} matched={app.view === 'words' ? wordMatched : matched} countYears={wordYears} yearsLocked={app.view === 'words'}
+      <FilterPanel {theses} {basis} matched={app.view === 'words' ? wordMatched : matched} countYears={wordYears} yearsLocked={app.view === 'words'}
         aiApplies={app.view === 'words' || app.yearTo >= theses.meta.aiYear} gradeApplies={app.view !== 'words'} />
     {/if}
     <!-- theme and language come after the filters, so Tab reaches the filters first -->

@@ -6,14 +6,20 @@
   import YearRange from './YearRange.svelte';
   import { FAC_SHORT } from '../faculties';
 
-  interface Props { theses: Theses; matched: number; aiApplies: boolean; gradeApplies?: boolean; yearsLocked?: boolean; countYears?: [number, number] | null }
-  let { theses, matched, aiApplies, gradeApplies = true, yearsLocked = false, countYears = null }: Props = $props();
+  interface Props { theses: Theses; matched: number; aiApplies: boolean; gradeApplies?: boolean; yearsLocked?: boolean; countYears?: [number, number] | null;
+    /** 0/1 column: the theses this view can use (null = all) */
+    basis?: Uint8Array | null }
+  let { theses, matched, aiApplies, gradeApplies = true, yearsLocked = false, countYears = null, basis = null }: Props = $props();
 
   const meta = $derived(theses.meta);
 
+  // the filters as this view applies them (Words has its own years and no grade split)
+  const active = $derived({ fac: app.fac, yearFrom: yearsLocked && countYears ? countYears[0] : app.yearFrom, yearTo: yearsLocked && countYears ? countYears[1] : app.yearTo,
+    langs: app.langs, ai: app.ai, genders: app.genders, grades: gradeApplies ? app.grades : [...GRADE_ALL] });
+
   // Per-option counts given all *other* filters (so a count shows what ticking it would add)
   const counts = $derived.by(() => {
-    const base = { fac: app.fac, yearFrom: app.yearFrom, yearTo: app.yearTo, langs: app.langs, ai: app.ai, genders: app.genders, grades: app.grades };
+    const base = active;
     const fac = new Array(meta.faculties.length).fill(0);
     const lang = new Array(meta.langs.length).fill(0);
     const ai = new Array(5).fill(0);
@@ -25,6 +31,7 @@
     const mG = filterMask(theses, { ...base, genders: [0, 1, 2] });
     const mGr = filterMask(theses, { ...base, grades: [0, 1, 2, 3, 4] });
     for (let i = 0; i < theses.n; i++) {
+      if (basis && !basis[i]) continue;
       if (mFac[i]) fac[theses.fac[i]]++;
       if (mLang[i]) lang[theses.lang[i]]++;
       if (mAi[i] && theses.year[i] + meta.yearMin >= meta.aiYear) ai[theses.ai[i]]++;
@@ -37,10 +44,10 @@
   // With the AI filter on, the count mixes two groups: declared theses from 2023 on + all earlier ones.
   const split = $derived.by(() => {
     if (!aiFilterActive(app.ai) || !aiApplies) return null;
-    const m = filterMask(theses, { fac: app.fac, yearFrom: app.yearFrom, yearTo: app.yearTo, langs: app.langs, ai: app.ai, genders: app.genders, grades: app.grades });
+    const m = filterMask(theses, active);
     const aiY = meta.aiYear - meta.yearMin;
     let post = 0, pre = 0;
-    for (let i = 0; i < theses.n; i++) if (m[i]) { if (theses.year[i] >= aiY) post++; else pre++; }
+    for (let i = 0; i < theses.n; i++) if (m[i] && (!basis || basis[i])) { if (theses.year[i] >= aiY) post++; else pre++; }
     return { post, pre };
   });
 
@@ -59,7 +66,6 @@
     <span>{yearsLocked && countYears ? L.t['filters.matchYears'](countYears[0], countYears[1]) : L.t['filters.match']}</span>
   </div>
   {#if split}<p class="note counts-note ai-count">{L.t['filters.countSplit'](L.f.int(split.post), L.f.int(split.pre))}</p>{/if}
-  <p class="note counts-note full-only">{L.t['filters.countsNote']}</p>
 
 
   <fieldset>
@@ -98,7 +104,6 @@
       {#if app.yearTo === meta.yearMax}<p class="note full-only">{L.t['filters.incomplete']}</p>{/if}
     </fieldset>
   {:else}
-    <p class="note years-moved full-only">{L.t['filters.yearsOnTimeline']}</p>
     <!-- years chosen on Trends or Grades do not apply here: say so instead of ignoring them silently -->
     {#if app.yearFrom !== meta.yearMin || app.yearTo !== meta.yearMax - 1}
       <p class="note years-other">{L.t['filters.yearsElsewhere'](app.yearFrom, app.yearTo)}</p>
@@ -152,7 +157,7 @@
         </li>
       {/each}
     </ul>
-    <p class="note full-only">{L.t['filters.genderNote']}</p>
+    <p class="note">{L.t['filters.genderNote']}</p>
     {#if !app.genders.length}<p class="warn" role="status">{L.t['filters.noGender']}</p>{/if}
   </fieldset>
 
@@ -256,7 +261,6 @@
   /* a count, not a warning: the one ochre caveat lives in the answer line */
   .ai-count { color: var(--ink-2); }
   .years-other { color: var(--ink-2); margin: 0; }
-  .ai-count + .counts-note { margin-top: 0; }
   .counts-note { margin: calc(-1 * var(--s4)) 0 0; }
   .defs { margin-top: 6px; font-size: var(--fs-xs); color: var(--ink-2); }
   .defs summary { cursor: pointer; font-weight: 600; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }

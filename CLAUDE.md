@@ -45,6 +45,7 @@ built by a team of two; see `PRODUCT.md` (product context), `docs/PLAN.md`
   say so wherever it is shown.
 - 2026 is incomplete: drawn dotted and excluded from the default range.
 - Grades: common 1–4 scale (`grade_points`). A–F only exists at ETF/FSV.
+- Word trends never include years after 2022 (`baselineSpan`).
 - Word data counts words used ≥ 2× per thesis. Lemma cubes (`words-<lang>-lemma`)
   merge forms via `lemmatize_vocab` in `pipeline/build.py` (simplemma + negation
   and -ovat fixes); a thesis counts once per lemma. Raw forms: `words-<lang>`.

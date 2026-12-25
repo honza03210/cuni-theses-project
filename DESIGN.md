@@ -329,8 +329,8 @@ Each view opens with one computed, plain-language finding in the Lede role (21px
 The site opens in the **simple** version; a quiet "Show details" text toggle in the header (URL `d=1`) shows everything.
 Simple keeps each view's answer line, one legend and the charts, and drops what explains or qualifies them:
 "how to read" panels, secondary lede sentences, plate footnotes and sources, chart/table toggles, tinted plate heads,
-filter counts and notes, faculty full names (a 3-column abbreviation grid instead), the Words year/option controls
-(the default 2023+ vs 2018–2022 comparison stays), and faculty context lines in Trends and the word detail.
+filter counts and notes, faculty full names (a 3-column abbreviation grid instead), the Words trend-length and option controls
+(the timeline stays as the year picker), and faculty context lines in Trends and the word detail.
 Mark anything detail-only with the class `full-only` (hidden under `.simple` in `app.css`); honesty caveats that
 change how a finding reads (the AI-filter note, small-sample hedges) stay in both versions.
 

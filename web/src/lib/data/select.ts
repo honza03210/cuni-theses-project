@@ -39,9 +39,10 @@ export function filterMask(t: Theses, f: Filters): Uint8Array {
   return mask;
 }
 
-export function countMask(mask: Uint8Array): number {
+/** Selected rows; with `basis` (a 0/1 column) only those also in it. */
+export function countMask(mask: Uint8Array, basis: Uint8Array | null = null): number {
   let c = 0;
-  for (let i = 0; i < mask.length; i++) c += mask[i];
+  for (let i = 0; i < mask.length; i++) c += basis ? mask[i] & basis[i] : mask[i];
   return c;
 }
 

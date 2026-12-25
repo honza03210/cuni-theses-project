@@ -21,13 +21,15 @@
   const from = $derived(Math.max(ctx.yearMin, Math.min(yearFrom, result.baseline[0] ?? result.from)));
   const yearsShown = $derived(Array.from({ length: yearTo - from + 1 }, (_, i) => from + i));
 
-  const total = $derived(yearsShown.map((y) => {
+  const all = $derived(yearsShown.map((y) => {
     const yi = y - ctx.yearMin;
     let n = 0;
     for (const c of counts) n += c[yi];
     const d = ctx.total[yi];
     return { year: y, v: d ? n / d : NaN, n, d };
   }).filter((p) => p.d > 0));
+  // drawn: only years with enough theses; the pooled expected/observed values still use every thesis
+  const total = $derived(all.filter((p) => p.d >= MIN_CELL_N));
   const perFac = $derived(ctx.facs.map((f, fi) => ({
     f,
     pts: yearsShown.map((y) => {
@@ -40,7 +42,7 @@
   const fit = $derived.by(() => {
     if (score) return score.fit;
     // word below min frequency: fit it anyway for the chart
-    const pts = total.filter((p) => result.baseline.includes(p.year));
+    const pts = all.filter((p) => result.baseline.includes(p.year));
     if (pts.length < 2) return null;
     const mx = pts.reduce((s, p) => s + p.year, 0) / pts.length;
     const my = pts.reduce((s, p) => s + p.v, 0) / pts.length;
@@ -53,7 +55,7 @@
   const T0 = $derived(result.from);
   const T1 = $derived(result.to);
   const T = $derived((T0 + T1) / 2);
-  const block = $derived(total.filter((p) => p.year >= T0 && p.year <= T1));
+  const block = $derived(all.filter((p) => p.year >= T0 && p.year <= T1));
   const blockD = $derived(block.reduce((s, p) => s + p.d, 0));
   const observed = $derived(blockD ? block.reduce((s, p) => s + p.n, 0) / blockD : NaN);
   const expected = $derived(fit && blockD
@@ -124,7 +126,7 @@
       <span class="full-only"><i class="k ctx"></i>{L.t['words.detail.faculties']}</span>
       <span><i class="k fit"></i>{L.t['words.detail.fit']} {result.baseline[0]}–{result.baseline[result.baseline.length - 1]}</span>
       <span><i class="k dot hollow"></i>{L.t['words.detail.expected']}</span>
-      <span><i class="k dot"></i>{L.t['words.detail.observedAvg'](blockLabel)}</span>
+      <span><i class="k dot"></i>{L.t['words.detail.observed']}</span>
     {/if}
   </div>
   <div class="chart" bind:clientWidth={width}>
@@ -204,10 +206,11 @@
           <circle class="exp" cx={x0} cy={y(expected)} r="5" />
           <circle class="obs" cx={x0} cy={y(observed)} r="5" />
           {#if !narrow}
-            <text class="diff" class:up={diffPP > 0} class:down={diffPP < 0} x={x0 + 22} y={(y(observed) + y(expected)) / 2} dy="0.32em">
+            {@const lx = Math.max(x0 + 22, iw + 8)}
+            <text class="diff" class:up={diffPP > 0} class:down={diffPP < 0} x={lx} y={(y(observed) + y(expected)) / 2} dy="0.32em">
               <title>{L.t['words.diff.long'](L.f.signed(diffPP, 1))}</title>{L.t['words.diff'](L.f.signed(diffPP, 1))}
             </text>
-            <text class="lbl" x={x0 + 22} y={(y(observed) + y(expected)) / 2} dy="1.6em">{L.f.pct(expected, 1)} → {L.f.pct(observed, 1)}</text>
+            <text class="lbl" x={lx} y={(y(observed) + y(expected)) / 2} dy="1.6em">{L.f.pct(expected, 1)} → {L.f.pct(observed, 1)}</text>
           {/if}
         {/if}
         {#if drag.active}<rect class="zsel" x={x(drag.lo)} width={Math.max(0, x(drag.hi) - x(drag.lo))} y="0" height={ih} />{/if}

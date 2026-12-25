@@ -81,15 +81,6 @@
     }
     return out;
   });
-  // do the grades' medians nearly coincide on every measure? (within 10 % of each axis range)
-  const overlap = $derived.by(() => {
-    if (bands.length < 2) return false;
-    for (let a = 1; a < AXES.length; a++) {
-      const meds = bands.map((b) => b.med[a]);
-      if (Math.max(...meds) - Math.min(...meds) > 0.1) return false;
-    }
-    return true;
-  });
   let live = $state<Record<string, [number, number]>>({ ...app.brushes });
   $effect(() => { live = { ...app.brushes }; });
 
@@ -305,7 +296,6 @@
     <svg width="26" height="12" aria-hidden="true"><rect x="0" y="2" width="26" height="8" fill="var(--ink-3)" opacity="0.3"/><line x1="0" x2="26" y1="6" y2="6" stroke="var(--ink)" stroke-width="2"/></svg>
     <span>{L.t['grades.par.bands']}</span>
   </p>
-  {#if overlap}<p class="par-note">{L.t['grades.par.overlap'](bands.length)}</p>{/if}
   <p class="scroll-hint">{L.t['grades.par.scroll']}</p>
   <div class="scroll">
   <div class="wrap" bind:clientWidth={width} style:height="{height}px">
@@ -345,7 +335,6 @@
 <style>
   .scroll { overflow-x: auto; }
   /* the chart's finding: set like the dot plot's, so the two findings carry the same weight */
-  .par-note { margin: 0 0 var(--s3); font-size: var(--fs-md); color: var(--ink); max-width: 75ch; text-wrap: pretty; }
   .scroll-hint { display: none; margin: 0 0 4px; font-size: var(--fs-xs); color: var(--ink-3); }
   @media (max-width: 720px) { .scroll-hint { display: block; } }
   @media (pointer: coarse) {

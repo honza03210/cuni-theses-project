@@ -12,14 +12,15 @@
   import Lede from '../../lib/ui/Lede.svelte';
   import { yearsLabel } from '../../lib/state/zoom.svelte';
   import EmptyNote from '../../lib/ui/EmptyNote.svelte';
-  import { gradeShift, PRE, POST_FROM } from '../../lib/data/answers';
+  import { gradeShift, preSpan, PRE, POST_FROM } from '../../lib/data/answers';
   import { aiFilterActive, MIN_CELL_N } from '../../lib/data/select';
-  import { aiWho } from '../../lib/ui/AiCaveat.svelte';
+  import { aiWho } from '../../lib/aiWho';
 
   interface Props { theses: Theses; mask: Uint8Array }
   let { theses, mask }: Props = $props();
 
   const meta = $derived(theses.meta);
+  const aiOn = $derived(aiFilterActive(app.ai) && app.yearTo >= meta.aiYear);
   const byYear = $derived(gradesByYear(theses, mask, app.yearFrom, app.yearTo));
   const barYear = $derived(app.gradeYear !== null && app.gradeYear >= app.yearFrom && app.gradeYear <= app.yearTo
     ? app.gradeYear : app.yearTo);
@@ -28,10 +29,14 @@
   const postTo = $derived(Math.min(app.yearTo, meta.yearMax - 1));
   const canCompare = $derived(app.yearFrom <= PRE[1] && postTo >= POST_FROM);
   const compare = $derived(canCompare && app.gradeYear === null);
-  const preLabel = $derived(`${Math.max(PRE[0], app.yearFrom)}–${PRE[1]}`);
-  const postLabel = $derived(postTo === POST_FROM ? `${POST_FROM}` : `${POST_FROM}–${postTo}`);
+  const gshift = $derived(gradeShift(theses, mask, postTo));
+  // when the change sits in the last year alone, compare that year: pooling 2023 on would hide it
+  const step = $derived(aiOn ? null : gshift?.step ?? null);
+  const postFrom = $derived(step?.year ?? POST_FROM);
+  const preLabel = $derived(preSpan(app.yearFrom));
+  const postLabel = $derived(postTo === postFrom ? `${postTo}` : `${postFrom}–${postTo}`);
   const byFac = $derived(compare
-    ? gradesByFacultyRange(theses, mask, POST_FROM, postTo, facs)
+    ? gradesByFacultyRange(theses, mask, postFrom, postTo, facs)
     : gradesByFaculty(theses, mask, barYear, facs));
   const prevFac = $derived(compare ? gradesByFacultyRange(theses, mask, PRE[0], PRE[1], facs) : null);
   const total = (rows: GradeFac[]): GradeFac => ({ fac: -1, counts: sumCounts(rows), total: rows.reduce((s, r) => s + r.total, 0) });
@@ -41,10 +46,14 @@
   // Privacy and reliability: no grade breakdown is ever shown for fewer than MIN_CELL_N theses
   const pct = (c: number, t: number) => (t >= MIN_CELL_N ? L.f.pct(c / t) : '–');
   const nText = (t: number) => (t > 0 && t < MIN_CELL_N ? `<${MIN_CELL_N}` : L.f.int(t));
-  const aiOn = $derived(aiFilterActive(app.ai) && app.yearTo >= meta.aiYear);
-  // faculties on the A–F scale in a small selection: their grading rules can drive a change
-  const scaleFacs = $derived(facs.length <= 3 && facs.some((f) => ['etf', 'fsv'].includes(meta.faculties[f].code)));
-  const gshift = $derived(gradeShift(theses, mask, Math.min(app.yearTo, meta.yearMax - 1)));
+  /** the excellent share in words: a jump in the last year, no change, too few theses, or up/down */
+  const verdict = $derived.by(() => {
+    if (!gshift) return '';
+    const up = (step?.late ?? gshift.post[0]) >= gshift.pre[0] ? 'up' as const : 'down' as const;
+    if (step) return L.t[`mag.step.${up}`](step.year);
+    if (Math.abs(gshift.post[0] - gshift.pre[0]) < 0.015) return L.t['mag.none'];
+    return gshift.topClear ? L.t[`mag.${up}`] : L.t['mag.unclear'];
+  });
 </script>
 
 {#snippet gradeLegend()}
@@ -53,7 +62,7 @@
     {#each [1, 2, 3, 4] as g (g)}
       <li>
         <span class="sw" class:hatch={g === 4} style:background={GRADE_VARS[g - 1]}></span>
-        <svg width="22" height="10" aria-hidden="true"><line x1="0" x2="22" y1="5" y2="5" stroke={GRADE_VARS[g - 1]} stroke-width="2.4" stroke-dasharray={GRADE_DASH[g - 1]} /></svg>
+        <svg class="full-only" width="22" height="10" aria-hidden="true"><line x1="0" x2="22" y1="5" y2="5" stroke={GRADE_VARS[g - 1]} stroke-width="2.4" stroke-dasharray={GRADE_DASH[g - 1]} /></svg>
         <svg width="12" height="12" aria-hidden="true"><path d={GRADE_SHAPES[g - 1](4.3)} transform="translate(6,6)" fill={GRADE_VARS[g - 1]} stroke="var(--ink)" stroke-width="1" /></svg>
         <span>{g} {L.t[`grade.${g}` as 'grade.1']}</span>
       </li>
@@ -67,11 +76,9 @@
   <Lede howto={`${L.t['grades.howto']} ${L.t['zoom.how']}`}>
     {#if gshift && aiOn}
       <span class="lead-note">{L.t['ai.lede.note']}</span>
-      <b>{L.t['ai.lede.grades'](aiWho(), gshift.postSpan, L.f.pct(gshift.pre[0]), L.f.pct(gshift.post[0]), L.f.pct(gshift.pre[1]), L.f.pct(gshift.post[1]))}</b><span class="muted">{L.t['ai.lede.chance'](gshift.clear)}</span>
+      <b>{L.t['ai.lede.grades'](aiWho(), gshift.postSpan, L.f.pct(gshift.pre[0]), L.f.pct(gshift.post[0]))}</b>
     {:else if gshift}
-      <b>{gshift.same ? L.t['grades.verdict.same'] : gshift.clear ? L.t['grades.verdict.moved'] : L.t['grades.verdict.unclear']}</b>
-      {L.t['grades.lede'](L.f.pct(gshift.pre[0]), L.f.pct(gshift.post[0]), L.f.pct(gshift.pre[1]), L.f.pct(gshift.post[1]), gshift.postTo)}
-      {#if !gshift.same && scaleFacs}<span class="muted full-only">{L.t['grades.scaleNote']}</span>{/if}
+      <b>{L.t['trends.lede'](L.t['grades.excellent'], verdict)}</b>{L.t['lede.vals'](L.f.pct(gshift.pre[0]), preLabel, L.f.pct(step?.late ?? gshift.post[0]), `${step?.year ?? gshift.postSpan}`)}
     {:else}
       <span class="muted">{L.t['trends.lede.na']}</span>
     {/if}
@@ -80,7 +87,7 @@
   <div class="grades">
     <div class="area">
       <Plate id="g-area" grow title={L.t['grades.area.title']} unit={`${L.t['grades.area.unit']} · ${yearsLabel(app.yearFrom, app.yearTo)}`}
-        foot={`${L.t['grades.area.hint']} ${L.t['grades.foot']}`}>
+        foot={L.t['grades.foot']}>
         {#snippet table()}
           <table>
             <thead><tr><th>{L.t['common.year']}</th>{#each [1, 2, 3, 4] as g (g)}<th>{g}</th>{/each}<th>{L.t['common.n']}</th></tr></thead>
@@ -91,11 +98,11 @@
             </tbody>
           </table>
         {/snippet}
-        <GradeArea rows={byYear} selected={barYear} marked={!compare} aiYear={aiOn ? meta.aiYear : null} fill yearMax={meta.yearMax} onselect={(y) => (app.gradeYear = y)} />
+        <GradeArea rows={byYear} selected={barYear} marked={!compare} aiYear={aiOn ? meta.aiYear : null} fill yearMax={meta.yearMax} avg={gshift && !aiOn ? { share: gshift.pre[0], from: Math.max(PRE[0], app.yearFrom) } : null} onselect={(y) => (app.gradeYear = y)} />
       </Plate>
     </div>
     <div class="bars">
-      <Plate id="g-bars" title={compare ? L.t['grades.bars.titleCmp'](preLabel, postLabel) : L.t['grades.bars.title'](barYear)} unit={app.detailed ? `${L.t['grades.bars.unit']} · ${L.t['grades.bars.sort']}` : L.t['grades.bars.unitSimple']} foot={L.t['grades.bars.small']}>
+      <Plate id="g-bars" title={compare ? L.t['grades.bars.titleCmp'](preLabel, postLabel) : L.t['grades.bars.title'](barYear)} unit={L.t['grades.bars.unit']} foot={L.t['grades.bars.small']}>
         {#snippet tools()}
           {#if canCompare}
             <div class="seg" role="group" aria-label={L.t['grades.bars.mode']}>

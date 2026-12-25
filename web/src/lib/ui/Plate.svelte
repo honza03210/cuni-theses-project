@@ -18,12 +18,10 @@
     grow?: boolean;
     /** keep the header (title, legend, tools) visible while the body scrolls */
     stickyHead?: boolean;
-    /** render the lead (controls) after the chart instead of before it */
-    leadLast?: boolean;
     /** simple version: offer the table to screen readers (off when it holds buttons, which would be invisible focus stops) */
     srTable?: boolean;
   }
-  let { id, title, unit, foot, tools, lead, footTable, table, children, grow = false, stickyHead = false, leadLast = false, srTable = true }: Props = $props();
+  let { id, title, unit, foot, tools, lead, footTable, table, children, grow = false, stickyHead = false, srTable = true }: Props = $props();
 
   // the simple version always shows the chart: tables, footnotes and sources are detail
   const showTable = $derived(!!table && !!app.table[id] && app.detailed);
@@ -50,7 +48,7 @@
       {/if}
     </div>
   </header>
-  {#if lead && !leadLast}<div class="lead">{@render lead()}</div>{/if}
+  {#if lead}<div class="lead">{@render lead()}</div>{/if}
   <div class="body">
     {#if showTable}
       <div class="table-wrap">{@render table!()}</div>
@@ -60,7 +58,6 @@
       {#if table && srTable && !app.detailed}<div class="sr-only">{@render table()}</div>{/if}
     {/if}
   </div>
-  {#if lead && leadLast}<div class="lead last">{@render lead()}</div>{/if}
   <footer class="foot full-only">
     {#if showTable && footTable}<span>{footTable}</span>{:else if foot}<span>{foot}</span>{/if}
     <span class="src">{L.t['plate.source']}</span>

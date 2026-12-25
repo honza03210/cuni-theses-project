@@ -1,4 +1,5 @@
-import { filterMask, GRADE_ALL } from './select';
+import { POST_FROM } from './answers';
+import { filterMask, GRADE_ALL, MIN_CELL_N } from './select';
 import type { Filters, Theses, WordCube } from './types';
 
 export const BASELINE_YEARS = 5;   // default baseline length
@@ -15,6 +16,8 @@ export interface WordContext {
   denom: number[][];
   /** total denominator per year (all selected faculties) */
   total: number[];
+  /** theses using word wi in year yearMin+yi, all selected faculties: [wi * years + yi] */
+  yearCounts: Uint32Array;
 }
 
 /** Cube cell layout, mirrored from pipeline/build.py */
@@ -52,7 +55,17 @@ export function buildWordContext(t: Theses, cube: WordCube, f: Filters, aiOn: bo
   });
   const total = new Array<number>(ny).fill(0);
   for (const d of denom) for (let yi = 0; yi < ny; yi++) total[yi] += d[yi];
-  return { yearMin, yearMax, facs: f.fac, cells, denom, total };
+  const flat = total.map((_, yi) => cells.flatMap((perYear) => perYear[yi]));
+  const yearCounts = new Uint32Array(cube.meta.words.length * ny);
+  for (let wi = 0; wi < cube.meta.words.length; wi++) {
+    const row = wi * cube.meta.cells;
+    for (let yi = 0; yi < ny; yi++) {
+      let s = 0;
+      for (const c of flat[yi]) s += cube.counts[row + c];
+      yearCounts[wi * ny + yi] = s;
+    }
+  }
+  return { yearMin, yearMax, facs: f.fac, cells, denom, total, yearCounts };
 }
 
 /** Number of theses using word `wi` (≥ 2×) per selected faculty and year: [fi][yi] */
@@ -93,7 +106,14 @@ export interface WordScore {
 export interface Comparison {
   from: number;       // first target year
   to: number;         // last target year (from === to: a single year)
-  base: number;       // number of baseline years right before `from`
+  base: number;       // number of baseline years (see baselineSpan)
+}
+
+/** First and last baseline year: the `base` years right before `from`, but never later than 2022,
+ *  so years written with ChatGPT around are always compared with the trend from before it. */
+export function baselineSpan(c: Pick<Comparison, 'from' | 'base'>): [number, number] {
+  const last = Math.min(c.from, POST_FROM) - 1;
+  return [last - c.base + 1, last];
 }
 
 export const BASE_MIN = 3;
@@ -113,12 +133,13 @@ export interface ScoreResult {
 }
 
 /** Score every word: its pooled share over the target years [from, to] against the
- *  linear trend fitted on the `base` years before `from`, extrapolated to each target
+ *  linear trend fitted on the baseline years (baselineSpan), extrapolated to each target
  *  year and weighted by that year's thesis count. */
 export function scoreWords(cube: WordCube, ctx: WordContext, cmp: Comparison, minFreq: number): ScoreResult {
-  const { from, to, base } = cmp;
+  const { from, to } = cmp;
+  const [b0, b1] = baselineSpan(cmp);
   const baseline: number[] = [];
-  for (let y = from - base; y < from; y++) {
+  for (let y = b0; y <= b1; y++) {
     if (y >= ctx.yearMin && ctx.total[y - ctx.yearMin] > 0) baseline.push(y);
   }
   const targets: number[] = [];
@@ -126,31 +147,23 @@ export function scoreWords(cube: WordCube, ctx: WordContext, cmp: Comparison, mi
   const tTot = targets.map((y) => ctx.total[y - ctx.yearMin]);
   const targetTotal = tTot.reduce((a, b) => a + b, 0);
   const res: ScoreResult = { from, to, baseline, targetTotal, scores: [] };
-  if (from - base < ctx.yearMin) { res.reason = 'too-early'; return res; }
+  if (b0 < ctx.yearMin) { res.reason = 'too-early'; return res; }
   if (!targetTotal) { res.reason = 'no-target'; return res; }
   if (baseline.length < BASE_MIN) { res.reason = 'thin-baseline'; return res; }
 
-  const flatB = baseline.map((y) => ctx.cells.flatMap((perYear) => perYear[y - ctx.yearMin]));
   const denB = baseline.map((y) => ctx.total[y - ctx.yearMin]);
-  const flatT = targets.map((y) => ctx.cells.flatMap((perYear) => perYear[y - ctx.yearMin]));
   const nb = baseline.length;
-  const C = cube.meta.cells;
+  const ny = ctx.total.length;
   const shares = new Array<number>(nb);
   for (let wi = 0; wi < cube.meta.words.length; wi++) {
     if (isNoise(cube.meta.words[wi])) continue;
-    const row = wi * C;
-    for (let k = 0; k < nb; k++) {
-      let s = 0;
-      for (const c of flatB[k]) s += cube.counts[row + c];
-      shares[k] = s / denB[k];
-    }
+    const row = wi * ny - ctx.yearMin;
+    for (let k = 0; k < nb; k++) shares[k] = ctx.yearCounts[row + baseline[k]] / denB[k];
     const fit = fitLine(baseline, shares);
     if (!fit) continue;
     let docs = 0, expDocs = 0;
     for (let k = 0; k < targets.length; k++) {
-      let s = 0;
-      for (const c of flatT[k]) s += cube.counts[row + c];
-      docs += s;
+      docs += ctx.yearCounts[row + targets[k]];
       expDocs += Math.max(0, fit.intercept + fit.slope * targets[k]) * tTot[k];
     }
     const observed = docs / targetTotal;
@@ -162,12 +175,58 @@ export function scoreWords(cube: WordCube, ctx: WordContext, cmp: Comparison, mi
   return res;
 }
 
+/** A word is clearly off its trend when it misses it by ≥ 5 pp of theses and by ≥ 4 standard errors.
+ *  With both, ordinary years count close to zero in every language and even in a small faculty. */
+const OFF_GAP = 0.05;
+const OFF_Z = 4;
+
+export interface OffTrend { year: number; up: number; down: number }
+
+/** For every year: how many tracked words are clearly above / below their trend (baselineSpan).
+ *  null = the year or its baseline has too few theses. */
+export function offTrend(cube: WordCube, ctx: WordContext, base: number): (OffTrend | null)[] {
+  const ny = ctx.total.length;
+  const keep = cube.meta.words.map((w) => !isNoise(w));
+  return ctx.total.map((nT, ti) => {
+    const year = ctx.yearMin + ti;
+    const [b0, b1] = baselineSpan({ from: year, base });
+    if (nT < MIN_CELL_N || b0 < ctx.yearMin) return null;
+    const bi: number[] = [];
+    for (let y = b0; y <= b1; y++) if (ctx.total[y - ctx.yearMin] >= MIN_CELL_N) bi.push(y - ctx.yearMin);
+    if (bi.length < BASE_MIN) return null;
+    // the extrapolated trend is a weighted sum of the baseline shares; the weights give its variance too
+    const mean = bi.reduce((a, b) => a + b, 0) / bi.length;
+    const sxx = bi.reduce((a, b) => a + (b - mean) ** 2, 0);
+    const w = bi.map((b) => 1 / bi.length + ((b - mean) * (ti - mean)) / sxx);
+    const spread = 1 / nT + bi.reduce((a, b, k) => a + w[k] ** 2 / ctx.total[b], 0);
+    const nAll = nT + bi.reduce((a, b) => a + ctx.total[b], 0);
+    let up = 0, down = 0;
+    for (let wi = 0; wi < keep.length; wi++) {
+      if (!keep[wi]) continue;
+      const row = wi * ny;
+      let expected = 0, docs = ctx.yearCounts[row + ti];
+      const observed = docs / nT;
+      for (let k = 0; k < bi.length; k++) {
+        const c = ctx.yearCounts[row + bi[k]];
+        docs += c;
+        expected += (w[k] * c) / ctx.total[bi[k]];
+      }
+      const gap = observed - Math.max(0, expected);
+      if (Math.abs(gap) < OFF_GAP) continue;
+      const p = docs / nAll;
+      if (gap * gap < OFF_Z ** 2 * p * (1 - p) * spread) continue;
+      if (gap > 0) up++; else down++;
+    }
+    return { year, up, down };
+  });
+}
+
 /** Keep a comparison valid: from <= to inside the data, baseline of BASE_MIN..BASE_MAX
- *  years that fits before `from`. */
+ *  years that fits inside the data. */
 export function clampComparison(c: Comparison, yearMin: number, yearMax: number): Comparison {
-  let from = Math.max(yearMin + BASE_MIN, Math.min(yearMax, Math.round(c.from)));
-  let to = Math.max(from, Math.min(yearMax, Math.round(c.to)));
-  const base = Math.max(BASE_MIN, Math.min(BASE_MAX, Math.round(c.base), from - yearMin));
+  const from = Math.max(yearMin + BASE_MIN, Math.min(yearMax, Math.round(c.from)));
+  const to = Math.max(from, Math.min(yearMax, Math.round(c.to)));
+  const base = Math.max(BASE_MIN, Math.min(BASE_MAX, Math.round(c.base), Math.min(from, POST_FROM) - yearMin));
   return { from, to, base };
 }
 

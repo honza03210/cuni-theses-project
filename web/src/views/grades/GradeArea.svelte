@@ -3,19 +3,22 @@
   import type { GradeYear } from '../../lib/data/aggregate';
   import { CHATGPT_X, GRADE_VARS, yearTicks } from '../../lib/chart';
   import { MIN_CELL_N } from '../../lib/data/select';
+  import { PRE, preSpan } from '../../lib/data/answers';
   import { L } from '../../lib/locale.svelte';
   import Tooltip from '../../lib/ui/Tooltip.svelte';
   import { YearDrag, resetZoom, zoomed } from '../../lib/state/zoom.svelte';
 
   /** `marked` = draw the selected-year rule (off while the bars compare before/after) */
-  interface Props { rows: GradeYear[]; selected: number; yearMax: number; onselect: (y: number) => void; marked?: boolean; aiYear?: number | null; fill?: boolean }
-  let { rows, selected, yearMax, onselect, marked = true, aiYear = null, fill = false }: Props = $props();
+  interface Props { rows: GradeYear[]; selected: number; yearMax: number; onselect: (y: number) => void; marked?: boolean; aiYear?: number | null; fill?: boolean;
+    /** pre-ChatGPT average of the excellent share, drawn as a dashed level from `from` on */
+    avg?: { share: number; from: number } | null }
+  let { rows, selected, yearMax, onselect, marked = true, aiYear = null, fill = false, avg = null }: Props = $props();
 
   let width = $state(600);
   // `fill`: grow to the height the layout offers (beside the taller faculty bars), never below 300px
   let boxH = $state(300);
   const height = $derived(fill ? Math.max(300, Math.min(420, boxH)) : 300);
-  const m = { top: 10, right: 92, bottom: 24, left: 40 };
+  const m = { top: 10, right: 124, bottom: 24, left: 40 };
   const iw = $derived(Math.max(10, width - m.left - m.right));
   const ih = $derived(height - m.top - m.bottom);
   const allValid = $derived(rows.filter((r) => r.total > 0));
@@ -148,8 +151,13 @@
         <line class="sel" x1={x(selected)} x2={x(selected)} y1="-6" y2={ih + 4} />
         <text class="sel-label" x={x(selected)} y={ih + 16} text-anchor="middle">{selected}</text>
       {/if}
+      {#if avg && avg.from < to && to > PRE[1]}
+        {@const ax = x(Math.max(avg.from, from))}
+        <line class="avg" x1={ax} x2={iw} y1={y(1 - avg.share)} y2={y(1 - avg.share)} />
+        <text class="avg-l" x={ax} y={y(1 - avg.share) - 7}>Ø {preSpan(avg.from)}: {L.f.pct(avg.share, 0)}</text>
+      {/if}
       {#each labelYs as l (l.k)}
-        <text class="blabel" x={iw + 8} y={l.y} dy="0.32em">{l.k + 1} · {L.t[`grade.${l.k + 1}` as 'grade.1']}</text>
+        <text class="blabel" x={iw + 8} y={l.y} dy="0.32em">{l.k + 1} · {L.t[`grade.${l.k + 1}` as 'grade.1']} <tspan class="bval">{L.f.pct(last.s[l.k], 0)}</tspan></text>
       {/each}
     </g>
   </svg>
@@ -183,6 +191,9 @@
   .mlabel { font-size: 12px; fill: var(--ink); font-weight: 600; }
   .sel { stroke: var(--petrol); stroke-width: 2.5; }
   .sel-label { fill: var(--paper); font-weight: 700; paint-order: stroke; stroke: var(--petrol); stroke-width: 14px; stroke-linejoin: round; }
+  .bval { font-weight: 700; fill: var(--ink); }
+  .avg { stroke: var(--avg); stroke-width: 2.1; stroke-dasharray: 5 3; }
+  .avg-l { font-size: 11px; font-weight: 600; fill: var(--ink); }
   .blabel { font-size: 12px; fill: var(--ink-2); }
   .mlabel.ai { fill: var(--warn); }
   .thin-note { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: var(--fs-xs); color: var(--ink-2); }

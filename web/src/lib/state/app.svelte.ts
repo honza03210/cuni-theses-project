@@ -28,4 +28,5 @@ export function resetFilters(t: Theses) {
   const d = defaults(domainOf(t));
   app.fac = d.fac; app.yearFrom = d.yearFrom; app.yearTo = d.yearTo;
   app.langs = d.langs; app.ai = d.ai; app.genders = d.genders; app.grades = d.grades; app.brushes = {}; app.zoom = null;
+  app.wordFrom = d.wordFrom; app.wordTo = d.wordTo; app.wordBase = d.wordBase;
 }

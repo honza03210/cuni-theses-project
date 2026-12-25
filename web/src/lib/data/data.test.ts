@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { filterMask, countMask } from './select';
 import { gradesByYear, metricSeries } from './aggregate';
-import { buildWordContext, cellIndex, clampComparison, wordCounts, fitLine, isNoise, rampFor, rampStep, scoreWords, topMovers } from './excess';
+import { baselineSpan, buildWordContext, cellIndex, clampComparison, offTrend, wordCounts, fitLine, isNoise, rampFor, rampStep, scoreWords, topMovers } from './excess';
 import { decode, encode, defaults, type Domain } from '../state/url';
 import type { Theses, WordCube } from './types';
 import { MISSING, shareAtLeast, wilson } from './playground';
@@ -134,6 +134,36 @@ describe('excess vocabulary', () => {
     expect(topMovers([rare, common, falls], 5, 'gap').falling.map((s) => s.word)).toEqual(['covid']);
   });
 
+  it('keeps the baseline before ChatGPT for every later year', () => {
+    expect(baselineSpan({ from: 2019, base: 5 })).toEqual([2014, 2018]);
+    expect(baselineSpan({ from: 2023, base: 5 })).toEqual([2018, 2022]);
+    expect(baselineSpan({ from: 2025, base: 5 })).toEqual([2018, 2022]);
+    expect(clampComparison({ from: 2026, to: 2026, base: 8 }, 2018, 2026).base).toBe(5);
+  });
+
+  it('counts words clearly off their trend, ignoring small samples', () => {
+    const run = (n: number) => {
+      const rows: { fac: number; year: number; ai?: number }[] = [];
+      for (let y = 2016; y <= 2025; y++) for (let i = 0; i < n; i++) rows.push({ fac: 0, year: y, ai: y >= 2023 ? 4 : 0 });
+      const t = makeTheses(rows);
+      const words = ['up', 'down', 'flat', 'https'];
+      const meta = { lang: 'cs', words, cells: 2 * 17 + 2 * 4 * 5, preYears: 17, postYears: 4, aiValues: 5, faculties: 2 };
+      const cube: WordCube = { meta, langIndex: 0, lemma: false, counts: new Uint16Array(words.length * meta.cells), index: new Map(words.map((w, i) => [w, i])) };
+      const late = [0.5, 0.1, 0.3, 0.9];
+      for (let y = 2016; y <= 2025; y++) words.forEach((_, wi) => {
+        cube.counts[wi * meta.cells + cellIndex(cube, t, 0, y, y >= 2023 ? 4 : 0)] = n * (y >= 2025 ? late[wi] : 0.3);
+      });
+      return offTrend(cube, buildWordContext(t, cube, { ...ALL, fac: [0] }, false), 5);
+    };
+    const at = (r: ReturnType<typeof run>, y: number) => r[y - 2006];
+    const big = run(1000);
+    expect(at(big, 2025)).toEqual({ year: 2025, up: 1, down: 1 });
+    expect(at(big, 2024)).toEqual({ year: 2024, up: 0, down: 0 });
+    expect(at(big, 2018)).toBeNull();             // no full baseline
+    expect(at(run(20), 2025)).toEqual({ year: 2025, up: 0, down: 0 }); // same shares, 20 theses: chance
+    expect(at(run(10), 2025)).toBeNull();         // under MIN_CELL_N
+  });
+
   it('treats fragments and link debris as noise', () => {
     expect(isNoise('á')).toBe(true);
     expect(isNoise('https')).toBe(true);
@@ -185,7 +215,7 @@ describe('url state', () => {
 import { dataSpan, gradeShift, magnitude, metricShift } from './answers';
 
 describe('answer lines', () => {
-  it('measures a before/after shift and counts faculties that rose', () => {
+  it('measures a before/after shift', () => {
     const rows: { fac: number; year: number; v: number; grade?: number }[] = [];
     for (let i = 0; i < 40; i++) {
       rows.push({ fac: 0, year: 2020, v: 1 + (i % 2) * 0.2, grade: i < 20 ? 1 : 2 });
@@ -198,15 +228,9 @@ describe('answer lines', () => {
     const s = metricShift(t, m, 'm', 2025)!;
     expect(s.pre).toBeCloseTo(1.55);
     expect(s.post).toBeCloseTo(1.65);
-    expect(s.facCompared).toBe(2);
-    expect(s.facUp).toBe(1);
-    // faculty 0 rose by 0.3 (spread 0.1), faculty 1 fell 2.0 -> 1.9 with no spread: both beyond chance
-    expect(s.facSigUp).toBe(1);
-    expect(s.facSigDown).toBe(1);
     const g = gradeShift(t, m, 2025)!;
     expect(g.pre[0]).toBeCloseTo(60 / 80);
     expect(g.post[1]).toBeCloseTo(10 / 80);
-    expect(g.same).toBe(false);
     // a 0.1 shift against a spread of ~0.45 with 80 + 80 theses is within chance
     expect(s.clear).toBe(false);
     // excellent share 75 % -> 87.5 % with 80 + 80 theses is beyond its 95 % interval
@@ -228,9 +252,19 @@ describe('answer lines', () => {
     const t = makeTheses(rows);
     const s = metricShift(t, filterMask(t, ALL), 'm', 2025)!;
     expect(s.clear).toBe(true);
-    expect(s.step?.lateYear).toBe(2025);
-    expect(s.step?.early).toBeCloseTo(1.1);
-    expect(s.step?.earlySpan).toBe('2023–2024');
+    expect(s.step?.year).toBe(2025);
+    expect(s.step?.late).toBeCloseTo(2.1);
+  });
+  it('finds a last-year jump in grades that pooling hides', () => {
+    // excellent: 50 % before, 45 % in 2023, 65 % in 2025; pooled 2023–2025 = 55 %
+    const rows = [[2020, 0.5], [2023, 0.45], [2025, 0.65]].flatMap(([year, share]) =>
+      Array.from({ length: 400 }, (_, i) => ({ fac: 0, year, grade: i < share * 400 ? 1 : 2 })));
+    const t = makeTheses(rows);
+    const g = gradeShift(t, filterMask(t, ALL), 2025)!;
+    expect(g.step).toEqual({ year: 2025, late: 0.65 });
+    // a level that already moved in 2023 is not a step
+    const flat = makeTheses(rows.map((r, i) => (r.year === 2023 ? { ...r, grade: i % 400 < 260 ? 1 : 2 } : r)));
+    expect(gradeShift(flat, filterMask(flat, ALL), 2025)!.step).toBeNull();
   });
   it('labels only the years that hold enough theses', () => {
     const n: Record<number, number> = { 2023: 3, 2024: 25, 2025: 40 };
