@@ -40,15 +40,17 @@ The data show a sharp break in vocabulary after 2022, a smaller shift in style a
 
 Data source:
 
-- [cuni-bachelor-theses-style](https://huggingface.co/datasets/honza03210/cuni-bachelor-theses-style) (CC BY 4.0): our own dataset, derived from the bachelor's theses published in the [Charles University repository](https://dspace.cuni.cz). For each thesis it holds the faculty, year, language, grade, style measures, word counts and any declaration of AI use. It contains no thesis texts and no names.
+- [cuni-bachelor-theses-style](https://huggingface.co/datasets/honza03210/cuni-bachelor-theses-style) (CC BY 4.0): our own dataset, derived from the bachelor's theses published in the [Charles University repository](https://dspace.cuni.cz). For each thesis it holds the faculty, year, language, grade, style measures, word counts and any declaration of AI use. It contains no thesis texts and no personal names.
 
-A Python pipeline turns the dataset into small files that the browser can load directly:
+To build the dataset, we downloaded the repository's metadata and the text extracted from each thesis PDF. We cut out the main body, from introduction to conclusion, removed headings and captions, and measured style and counted words in the remaining prose. It covers 15 of the university's 17 faculties; the other two award no bachelor's degrees.
+
+For this project, a Python pipeline turns the dataset into small files that the browser can load directly:
 
 - **Filtering:** We kept 2006–2026, because only 181 of the 66,138 theses are older. The Words view uses the 63,799 theses with usable text. Style measures use only the 54,455 whose body text could be cut out cleanly.
 - **Cleaning:** Older PDFs produced broken Czech letters (*ţ* instead of *ž*). We repaired the ones that could be mapped safely and dropped word fragments that could not.
 - **Merging word forms:** Czech is highly inflected, so *klíčová*, *klíčové* and *klíčovou* are counted as one word, *klíčový*. We corrected the dictionary lemmatiser for negated words and for verbs ending in *-ovat*.
 - **Aggregation:** For each word we store how many theses use it at least twice, split by faculty, year, gender and, from 2023, AI declaration. Style and grade charts are aggregated in the browser from one compact table, so any combination of filters works without a server.
-- **Unifying grades:** Two faculties grade A–F. We mapped all grades to one scale from 1 (excellent) to 4 (fail).
+- **Unifying grades:** Two faculties have graded A–F since 2016. We mapped all grades to one scale from 1 (excellent) to 4 (fail).
 
 Author gender is not self-reported. It is inferred from the name in the source dataset, and the application says so.
 
@@ -95,7 +97,7 @@ Unless stated otherwise, the numbers are for theses written in Czech.
 - **The change did not come at once.** Only 3 words were clearly above their trend in 2023 and 56 in 2024, before the jump to 277 in 2025.
 - **Words got longer everywhere.** The share of words over six letters had been slowly falling, then rose from 38.4% (2018–2022) to 40.1% in 2025. The 2025 average was higher at all 15 faculties.
 - **The em dash is mostly an English story.** In theses written in English, em dashes rose from 0.23 per 1,000 words in 2022 to 0.66 in 2025. In Czech theses they stayed very rare (0.06).
-- **AI declarations are growing fast.** A declaration of AI use was found in 1% of theses in all languages in 2023, 18% in 2025 and 44% in 2026 so far.
+- **AI declarations are growing fast.** A declaration of AI use was found in 1% of theses in all languages in 2023, 18% in 2025 and 44% in 2026 so far. This partly reflects new rules, because some faculties now require such a statement.
 - **Grades changed little.** The share of "excellent" grades rose from 54% (2018–2022) to 58% in 2025, but it was even higher in 2006 (63%). The share of fails was between 3% and 4% in both periods.
 - **Style says almost nothing about the grade.** Excellent and failed theses have nearly the same typical word length, sentence length and vocabulary diversity.
 
