@@ -503,3 +503,12 @@ aggregation code); the other takes phase 1's word cube and 3c.
   the wider miss that any longer forecast or smaller sample brings is not read as change.
 - Hidden while the AI-declaration filter is on: the later years are then another group of students, not a trend.
 - The cloud waits for a real width before its layout: at width 0 d3-cloud never finishes and freezes the page.
+
+## Playground: which style measures left their trend (prototype of a Trends overview)
+
+- `BreaksPlate.svelte`, logic in `breaks.ts` (`metricBreak`): one row per style measure on a shared time axis, sorted by
+  the 2025 miss from the 2018–2022 trend. A row links to that measure's faculty charts.
+- The usual range is the furthest the same forecast missed before ChatGPT, looking equally far ahead. Every row has the
+  same pixels per usual range, so jumps compare across measures with different units.
+- The mean follows the yearly faculty mix. With the mix held constant (13 faculties, Czech) the word-length, lexical
+  diversity and phrase repetition breaks get stronger, but sentence-length spread (−0.9) falls inside the usual range.

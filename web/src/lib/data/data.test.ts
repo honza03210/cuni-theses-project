@@ -344,3 +344,31 @@ describe('shareAtLeast', () => {
     expect(wilson(0, 50)[0]).toBe(0);
   });
 });
+
+import { metricBreak } from './breaks';
+
+describe('metric breaks', () => {
+  // a rising line with a ±0.1 wobble, then whatever `late` says for 2025
+  const series = (late: number, half = 0.05) => Array.from({ length: 21 }, (_, i) => {
+    const year = 2006 + i, mean = year === 2025 ? late : 10 + i * 0.2 + (i % 2 ? 0.1 : -0.1);
+    return { year, mean, n: 100, lo: mean - half, hi: mean + half };
+  });
+  it('compares a miss with how far the same forecast missed before', () => {
+    const flat = metricBreak(series(13.8), 2025, 2026)!;
+    expect(flat.expected).toBeCloseTo(13.8, 0);
+    expect(Math.abs(flat.score)).toBeLessThan(1);
+    expect(metricBreak(series(16), 2025, 2026)!.score).toBeGreaterThan(1);
+    expect(metricBreak(series(12), 2025, 2026)!.score).toBeLessThan(-1);
+    expect(flat.after.map((a) => a.year)).toEqual([2023, 2024, 2025, 2026]);
+    expect(flat.fit[0].year).toBe(2018);
+  });
+  it('allows a wider miss in a year with few theses', () => {
+    const small = series(16).map((p) => (p.year === 2025 ? { ...p, lo: p.mean - 2, hi: p.mean + 2 } : p));
+    expect(metricBreak(small, 2025, 2026)!.score).toBeLessThan(metricBreak(series(16), 2025, 2026)!.score);
+  });
+  it('says nothing without a full baseline, the year itself or enough earlier forecasts', () => {
+    expect(metricBreak(series(16).filter((p) => p.year !== 2020), 2025, 2026)).toBeNull();
+    expect(metricBreak(series(16).filter((p) => p.year !== 2025), 2025, 2026)).toBeNull();
+    expect(metricBreak(series(16).filter((p) => p.year >= 2014), 2025, 2026)).toBeNull();
+  });
+});
