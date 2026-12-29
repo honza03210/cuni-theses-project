@@ -26,6 +26,8 @@
 
   $effect(() => {
     const w = width, h = height;
+    // not laid out yet (width 0 for a moment on load): d3-cloud's spiral would never end and freeze the page
+    if (w < 100) return;
     const input = [
       ...rising.map((s) => ({ text: s.word, size: sizes[rampStep(rankValue(s, mode), ramp)], rise: true, s })),
       ...falling.map((s) => ({ text: s.word, size: sizes[rampStep(rankValue(s, mode), ramp)], rise: false, s })),

@@ -165,13 +165,14 @@ describe('excess vocabulary', () => {
   });
 
   it('measures every word against its trend, with a usual range that widens as the trend is stretched', () => {
+    const N = (y: number) => (y === 2026 ? 25 : 100);
     const rows: { fac: number; year: number; ai?: number }[] = [];
-    for (let y = 2006; y <= 2025; y++) for (let i = 0; i < 100; i++) rows.push({ fac: 0, year: y, ai: y >= 2023 ? 4 : 0 });
+    for (let y = 2006; y <= 2026; y++) for (let i = 0; i < N(y); i++) rows.push({ fac: 0, year: y, ai: y >= 2023 ? 4 : 0 });
     const t = makeTheses(rows);
     const words = ['up', 'https', 'curve'];
     const meta = { lang: 'cs', words, cells: 2 * 17 + 2 * 4 * 5, preYears: 17, postYears: 4, aiValues: 5, faculties: 2 };
     const cube: WordCube = { meta, langIndex: 0, lemma: false, counts: new Uint16Array(words.length * meta.cells), index: new Map(words.map((w, i) => [w, i])) };
-    for (let y = 2006; y <= 2025; y++) [y >= 2025 ? 70 : 30, 90, 10 + Math.round((y - 2006) ** 2 / 5)].forEach((v, wi) => {
+    for (let y = 2006; y <= 2026; y++) [y === 2026 ? 17 : y === 2025 ? 70 : 30, 90, 10 + Math.round((y - 2006) ** 2 / 5)].forEach((v, wi) => {
       cube.counts[wi * meta.cells + cellIndex(cube, t, 0, y, y >= 2023 ? 4 : 0)] = v;
     });
     const g = trendGaps(cube, buildWordContext(t, cube, { ...ALL, fac: [0] }, false), 5);
@@ -181,12 +182,12 @@ describe('excess vocabulary', () => {
     expect(g.range[at(2010)]).toBeNull();
     expect(g.gaps[at(2024)]).toBeCloseTo(0);
     expect(g.gaps[at(2025)]).toBeCloseTo(0.4);    // 70 % against a flat 30 %
-    expect(g.gaps[at(2026)]).toBeNaN();           // no theses
     // one year ahead the usual range is the same everywhere; after 2022 the trend is stretched further
-    expect(g.range[at(2023)]).toEqual(g.range[at(2015)]);
+    expect(g.range[at(2023)]![1]).toBeCloseTo(g.range[at(2015)]![1]);
     const width = (y: number) => g.range[at(y)]![1] - g.range[at(y)]![0];
     expect(width(2025)).toBeGreaterThan(width(2023));
     expect(g.gaps[at(2025)]).toBeGreaterThan(g.range[at(2025)]![1]);
+    expect(width(2026)).toBeGreaterThan(1.3 * width(2025)); // and a year with few theses is noisier still
     expect(g.gaps.length).toBe(2 * ny);
   });
 

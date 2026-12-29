@@ -181,15 +181,17 @@ const OFF_GAP = 0.05;
 const OFF_Z = 4;
 
 /** The trend fitted on the years [b0, b1] and extrapolated to year index `ti`, as weights: the expected
- *  share is Σ w[k] · share[years[k]]. null = the year or its baseline has too few theses. */
-function trendWeights(ctx: WordContext, ti: number, b0: number, b1: number): { years: number[]; w: number[] } | null {
+ *  share is Σ w[k] · share[years[k]], and p(1−p) · spread is the variance of observed − expected.
+ *  null = the year or its baseline has too few theses. */
+function trendWeights(ctx: WordContext, ti: number, b0: number, b1: number): { years: number[]; w: number[]; spread: number } | null {
   if (ctx.total[ti] < MIN_CELL_N || b0 < ctx.yearMin) return null;
   const years: number[] = [];
   for (let y = b0; y <= b1; y++) if (ctx.total[y - ctx.yearMin] >= MIN_CELL_N) years.push(y - ctx.yearMin);
   if (years.length < BASE_MIN) return null;
   const mean = years.reduce((a, b) => a + b, 0) / years.length;
   const sxx = years.reduce((a, b) => a + (b - mean) ** 2, 0);
-  return { years, w: years.map((b) => 1 / years.length + ((b - mean) * (ti - mean)) / sxx) };
+  const w = years.map((b) => 1 / years.length + ((b - mean) * (ti - mean)) / sxx);
+  return { years, w, spread: 1 / ctx.total[ti] + years.reduce((a, b, k) => a + w[k] ** 2 / ctx.total[b], 0) };
 }
 
 export interface TrendGaps {
@@ -197,7 +199,8 @@ export interface TrendGaps {
   words: number[];
   /** observed − expected share of theses: [row * years + yi], NaN where there is no trend */
   gaps: Float32Array;
-  /** per year: where 99 % of words landed before ChatGPT when the trend was extended equally far */
+  /** per year: where 99 % of words landed before ChatGPT when the trend was extended equally far;
+   *  wider where the year has fewer theses than those years had */
   range: ([number, number] | null)[];
 }
 
@@ -206,37 +209,59 @@ export interface TrendGaps {
 export function trendGaps(cube: WordCube, ctx: WordContext, base: number): TrendGaps {
   const ny = ctx.total.length;
   const words = cube.meta.words.flatMap((w, wi) => (isNoise(w) ? [] : [wi]));
-  const gapsAt = (ti: number, b0: number, b1: number): Float32Array | null => {
+  // shares, one block per year: this runs for some 60 (year, distance) pairs on every filter change
+  const share = new Float32Array(words.length * ny);
+  for (let yi = 0; yi < ny; yi++) {
+    if (!ctx.total[yi]) continue;
+    const at = yi * words.length;
+    for (let r = 0; r < words.length; r++) share[at + r] = ctx.yearCounts[words[r] * ny + yi] / ctx.total[yi];
+  }
+  const gapsAt = (ti: number, b0: number, b1: number) => {
     const t = trendWeights(ctx, ti, b0, b1);
-    return t && Float32Array.from(words, (wi) => {
-      let expected = 0;
-      for (let k = 0; k < t.w.length; k++) expected += (t.w[k] * ctx.yearCounts[wi * ny + t.years[k]]) / ctx.total[t.years[k]];
-      return ctx.yearCounts[wi * ny + ti] / ctx.total[ti] - Math.max(0, expected);
+    if (!t) return null;
+    const expected = new Float32Array(words.length);
+    t.years.forEach((yi, k) => {
+      const at = yi * words.length, w = t.w[k];
+      for (let r = 0; r < expected.length; r++) expected[r] += w * share[at + r];
     });
+    const out = new Float32Array(words.length), at = ti * words.length;
+    for (let r = 0; r < out.length; r++) out[r] = share[at + r] - Math.max(0, expected[r]);
+    return { spread: t.spread, gaps: out };
   };
-  const usual = new Map<number, [number, number] | null>();
+  const usual = new Map<number, { lo: number; hi: number; spread: number } | null>();
   const usualRange = (ahead: number) => {
     if (!usual.has(ahead)) {
-      const runs: Float32Array[] = [];
+      // the middle 99 %, read from a histogram (0.02 pp bins) instead of sorting ~100,000 values
+      const BINS = 10000, bins = new Uint32Array(BINS + 1);
+      let runs = 0, spread = 0;
       for (let y = ctx.yearMin; y < POST_FROM && y <= ctx.yearMax; y++) {
         const g = gapsAt(y - ctx.yearMin, y - ahead - base + 1, y - ahead);
-        if (g) runs.push(g);
+        if (!g) continue;
+        runs++;
+        spread += g.spread;
+        for (let r = 0; r < g.gaps.length; r++) bins[Math.round(((Math.max(-1, Math.min(1, g.gaps[r])) + 1) / 2) * BINS)]++;
       }
-      const all = new Float32Array(runs.length * words.length);
-      runs.forEach((g, i) => all.set(g, i * words.length));
-      all.sort();
-      usual.set(ahead, all.length ? [all[Math.floor(all.length * 0.005)], all[Math.ceil(all.length * 0.995) - 1]] : null);
+      const tail = runs * words.length * 0.005;
+      const edge = (from: number, step: 1 | -1) => {
+        let i = from;
+        for (let n = bins[i]; n <= tail; n += bins[i]) i += step;
+        return (i / BINS) * 2 - 1;
+      };
+      usual.set(ahead, runs && words.length ? { lo: edge(0, 1), hi: edge(BINS, -1), spread: spread / runs } : null);
     }
     return usual.get(ahead)!;
   };
   const gaps = new Float32Array(words.length * ny).fill(NaN);
-  const range = ctx.total.map((_, ti) => {
+  const range = ctx.total.map((_, ti): [number, number] | null => {
     const year = ctx.yearMin + ti;
     const [b0, b1] = baselineSpan({ from: year, base });
     const g = gapsAt(ti, b0, b1);
     if (!g) return null;
-    g.forEach((v, r) => (gaps[r * ny + ti] = v));
-    return usualRange(year - b1);
+    g.gaps.forEach((v, r) => (gaps[r * ny + ti] = v));
+    const u = usualRange(year - b1);
+    if (!u) return null;
+    const k = Math.max(1, Math.sqrt(g.spread / u.spread));
+    return [u.lo * k, u.hi * k];
   });
   return { words, gaps, range };
 }
@@ -253,8 +278,7 @@ export function offTrend(cube: WordCube, ctx: WordContext, base: number): (OffTr
     const [b0, b1] = baselineSpan({ from: year, base });
     const t = trendWeights(ctx, ti, b0, b1);
     if (!t) return null;
-    const { years: bi, w } = t; // the weights give the variance of the expected share too
-    const spread = 1 / nT + bi.reduce((a, b, k) => a + w[k] ** 2 / ctx.total[b], 0);
+    const { years: bi, w, spread } = t;
     const nAll = nT + bi.reduce((a, b) => a + ctx.total[b], 0);
     let up = 0, down = 0;
     for (let wi = 0; wi < keep.length; wi++) {

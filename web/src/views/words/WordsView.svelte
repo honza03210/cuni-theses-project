@@ -9,6 +9,7 @@
   import Plate from '../../lib/ui/Plate.svelte';
   import WordCloud from './WordCloud.svelte';
   import WordDetail from './WordDetail.svelte';
+  import WordFan from './WordFan.svelte';
   import WordTimeline from './WordTimeline.svelte';
   import Lede from '../../lib/ui/Lede.svelte';
   import EmptyNote from '../../lib/ui/EmptyNote.svelte';
@@ -126,6 +127,12 @@
       detailEl.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
     }
   }
+  /** Select a word without scrolling: the fan chart shows the choice itself. */
+  function mark(w: string) {
+    const off = selected === w;
+    app.word = off ? null : w;
+    cleared = off;
+  }
   const times = (score: number) => L.f.num(2 ** score, 2 ** Math.abs(score) >= 10 ? 0 : 1);
 
   // word search: base forms and (for lemma cubes) their inflected forms
@@ -240,6 +247,10 @@
       <span class="muted">{L.t['words.cloud.title']}.</span>
     {/if}
   </Lede>
+  <!-- with the AI filter the years after 2022 are another group of students, so their gap is no break in a trend -->
+  {#if !empty && !aiOn && !cubeError}
+    <WordFan {cube} {ctx} base={cmp.base} {selected} onpick={mark} {gloss} />
+  {/if}
   <Plate id="w-cloud" srTable={false} title={L.t['words.cloud.title']} foot={app.wordRank === 'gap' ? L.t['words.cloud.footGap'] : L.t['words.cloud.foot']} footTable={L.t['words.table.foot']}>
     {#snippet tools()}
       {#if app.langs.length > 1}

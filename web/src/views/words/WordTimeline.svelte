@@ -17,7 +17,7 @@
   let { yearMin, yearMax, bars, cmp, home, onchange }: Props = $props();
 
   let width = $state(800);
-  const height = 176;
+  const height = 132;
   const m = { top: 22, right: 8, bottom: 18, left: 8 };
   const ih = height - m.top - m.bottom;
   const n = $derived(yearMax - yearMin + 1);

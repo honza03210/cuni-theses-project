@@ -494,9 +494,12 @@ aggregation code); the other takes phase 1's word cube and 3c.
 - The thesis count covers what the view uses (clean text in Trends, usable text in Words).
 - Texts shortened and unused keys removed; this replaces the longer lede, note and `AiCaveat` rules above.
 
-## Playground: every word against its trend (prototype of a new opening chart)
+## Words opening chart: every word against its trend
 
-- `FanPlate.svelte`, data from `trendGaps` in `excess.ts`: one canvas line per tracked word, observed − expected share.
+- `WordFan.svelte`, data from `trendGaps` in `excess.ts`: one canvas line per tracked word, observed − expected share.
+  It follows the filters, the trend length and the year zoom, and shares the selected word with the cloud and word chart.
 - The dashed "usual range" is where 99 % of words landed before ChatGPT when the trend was extended equally far
-  (1 year up to 2023, then 2–4). Lines are grey inside it and coloured beyond it, so the wider miss that any longer
-  forecast brings is not read as change.
+  (1 year up to 2023, then 2–4), wider for years with fewer theses. Lines are grey inside it and coloured beyond it, so
+  the wider miss that any longer forecast or smaller sample brings is not read as change.
+- Hidden while the AI-declaration filter is on: the later years are then another group of students, not a trend.
+- The cloud waits for a real width before its layout: at width 0 d3-cloud never finishes and freezes the page.
